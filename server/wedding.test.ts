@@ -32,6 +32,8 @@ vi.mock("./db", () => ({
 
 vi.mock("./googleCalendar", () => ({
   createGoogleCalendarAuthorizationUrl: vi.fn(),
+  deleteAgendamentoFromGoogleCalendar: vi.fn(() => Promise.resolve({ status: "removed" })),
+  revokeGoogleCalendarAccess: vi.fn(() => Promise.resolve()),
   disconnectGoogleCalendar: vi.fn(),
   isGoogleCalendarConfigured: vi.fn(() => true),
   listGoogleCalendars: vi.fn(),

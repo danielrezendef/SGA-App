@@ -14,16 +14,18 @@ import AppLogo from "@/components/AppLogo";
 import officialLogo from "@/assets/logo-sga-app.webp";
 import { LOGIN_PANEL_IMAGE } from "@/lib/appBackground";
 
-// Google SDK types
+// Google Identity Services (script carregado em client/index.html)
 interface GoogleAccounts {
   accounts: {
     id: {
-      initialize: (config: any) => void;
-      renderButton: (element: HTMLElement, config: any) => void;
+      initialize: (config: Record<string, unknown>) => void;
+      renderButton: (element: HTMLElement, config: Record<string, unknown>) => void;
       prompt: () => void;
     };
   };
 }
+
+const GOOGLE_SCRIPT_TIMEOUT_MS = 15_000;
 
 function getGoogleAccounts(): GoogleAccounts | undefined {
   return (window as any).google;
@@ -101,7 +103,12 @@ export default function Login() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [showPassword, setShowPassword] = useState(false);
   const [socialLoading, setSocialLoading] = useState<"google" | null>(null);
-  const googleBtnRef = useRef<HTMLDivElement>(null);
+  const [googleState, setGoogleState] = useState<"loading" | "ready" | "failed">(
+    GOOGLE_CLIENT_ID ? "loading" : "failed"
+  );
+  // Conta com senha e sem vínculo: guarda a credencial até a senha ser digitada.
+  const [pendingGoogleCredential, setPendingGoogleCredential] = useState<string | null>(null);
+  const [linkPassword, setLinkPassword] = useState("");
 
   const loginMutation = trpc.auth.login.useMutation({
     onSuccess: async (data) => {
@@ -126,79 +133,99 @@ export default function Login() {
   const googleLoginMutation = trpc.auth.googleLogin.useMutation({
     onSuccess: async (data) => {
       setSocialLoading(null);
+      setPendingGoogleCredential(null);
+      setLinkPassword("");
       setUser(data.user);
       await refetch();
       toast.success("Login com Google realizado com sucesso!");
       navigate("/dashboard");
     },
-    onError: (err) => {
+    onError: (err, variables) => {
       setSocialLoading(null);
+      if (err.data?.code === "PRECONDITION_FAILED" && !variables.password) {
+        setPendingGoogleCredential(variables.credential);
+        return;
+      }
       toast.error(err.message || "Erro ao fazer login com Google");
     },
   });
 
-  // Google Sign-In callback
-  const handleGoogleCallback = useCallback((response: any) => {
-    if (response.credential) {
-      setSocialLoading("google");
-      googleLoginMutation.mutate({
-        credential: response.credential,
-        clientId: GOOGLE_CLIENT_ID,
-      });
-    }
-  }, [googleLoginMutation]);
+  // O callback do Google é registrado uma vez só; o ref aponta sempre para o mutate atual.
+  const mutateGoogleRef = useRef(googleLoginMutation.mutate);
+  mutateGoogleRef.current = googleLoginMutation.mutate;
 
-  // Initialize Google Sign-In
+  // Inicializa o Google Identity Services uma única vez.
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return;
+    let done = false;
 
-    const initGoogle = () => {
+    const init = () => {
       const google = getGoogleAccounts();
-      if (google?.accounts?.id) {
-        google.accounts.id.initialize({
-          client_id: GOOGLE_CLIENT_ID,
-          callback: handleGoogleCallback,
-          auto_select: false,
-          cancel_on_tap_outside: true,
-        });
-      }
+      if (!google?.accounts?.id) return false;
+      google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (response: { credential?: string }) => {
+          if (!response.credential) return;
+          setPendingGoogleCredential(null);
+          setSocialLoading("google");
+          mutateGoogleRef.current({ credential: response.credential });
+        },
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        ux_mode: "popup",
+      });
+      done = true;
+      setGoogleState("ready");
+      return true;
     };
 
-    // Try immediately, or wait for script to load
-    const google = getGoogleAccounts();
-    if (google?.accounts?.id) {
-      initGoogle();
-    } else {
-      const interval = setInterval(() => {
-        const g = getGoogleAccounts();
-        if (g?.accounts?.id) {
-          initGoogle();
-          clearInterval(interval);
-        }
-      }, 200);
-      return () => clearInterval(interval);
-    }
-  }, [handleGoogleCallback]);
+    if (init()) return;
+    const interval = setInterval(() => {
+      if (init()) clearInterval(interval);
+    }, 200);
+    const timeout = setTimeout(() => {
+      clearInterval(interval);
+      if (!done) setGoogleState("failed");
+    }, GOOGLE_SCRIPT_TIMEOUT_MS);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
+  }, []);
+
+  // Botão oficial do Google: abre sempre o seletor de contas (o One Tap via
+  // prompt() pode ser suprimido pelo navegador e o clique não faria nada).
+  const googleButtonRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      const google = getGoogleAccounts();
+      if (!element || googleState !== "ready" || !google?.accounts?.id) return;
+      element.innerHTML = "";
+      google.accounts.id.renderButton(element, {
+        type: "standard",
+        theme: "outline",
+        size: "large",
+        text: "continue_with",
+        shape: "rectangular",
+        logo_alignment: "center",
+        locale: "pt-BR",
+        width: Math.min(400, Math.max(200, Math.floor(element.getBoundingClientRect().width) || 320)),
+      });
+    },
+    [googleState]
+  );
+
+  const submitGoogleLink = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!pendingGoogleCredential || !linkPassword) return;
+    setSocialLoading("google");
+    googleLoginMutation.mutate({ credential: pendingGoogleCredential, password: linkPassword });
+  };
 
   useEffect(() => {
     if (user) {
       navigate("/dashboard");
     }
   }, [user, navigate]);
-
-  // Handle Google button click
-  const handleGoogleLogin = () => {
-    if (!GOOGLE_CLIENT_ID) {
-      toast.error("Login com Google não configurado. Configure o VITE_GOOGLE_CLIENT_ID.");
-      return;
-    }
-    const google = getGoogleAccounts();
-    if (google?.accounts?.id) {
-      google.accounts.id.prompt();
-    } else {
-      toast.error("Google Sign-In ainda não carregou. Tente novamente.");
-    }
-  };
 
   const loginForm = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
   const registerForm = useForm<RegisterForm>({ resolver: zodResolver(registerSchema) });
@@ -221,7 +248,9 @@ export default function Login() {
     </button>
   );
 
-  const SocialButtons = () => (
+  // JSX (e não componente interno): o div do botão do Google não pode ser
+  // recriado a cada render, senão o botão desenhado pelo Google some.
+  const socialButtons = (
     <div className="mt-4 space-y-3">
       <div className="flex items-center gap-3">
         <div className="h-px flex-1 bg-foreground/12" />
@@ -229,29 +258,62 @@ export default function Login() {
         <div className="h-px flex-1 bg-foreground/12" />
       </div>
 
-      {/* Google Login */}
-      <Button
-        variant="outline"
-        className="h-10 w-full bg-card"
-        onClick={handleGoogleLogin}
-        disabled={socialLoading !== null || !GOOGLE_CLIENT_ID}
-        type="button"
-      >
-        {socialLoading === "google" ? (
-          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-        ) : (
-          <svg className="w-4 h-4 mr-2" viewBox="0 0 24 24">
-            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-          </svg>
+      {/* Google Login — botão oficial desenhado pelo Google Identity Services */}
+      <div className="relative flex min-h-10 w-full justify-center">
+        <div ref={googleButtonRef} className="flex w-full justify-center" />
+        {googleState === "loading" && (
+          <Button variant="outline" className="absolute inset-0 h-10 w-full bg-card" disabled type="button">
+            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            Carregando Google...
+          </Button>
         )}
-        {socialLoading === "google" ? "Entrando com Google..." : "Continuar com Google"}
-      </Button>
+        {socialLoading === "google" && (
+          <div className="absolute inset-0 flex items-center justify-center rounded-md bg-card/90 text-sm">
+            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            Entrando com Google...
+          </div>
+        )}
+      </div>
+      {googleState === "failed" && (
+        <p className="text-center text-xs text-muted-foreground">
+          Login com Google indisponível no momento. Use e-mail e senha.
+        </p>
+      )}
 
-      {/* Hidden Google button for rendering */}
-      <div ref={googleBtnRef} className="hidden" />
+      {pendingGoogleCredential && (
+        <form onSubmit={submitGoogleLink} className="space-y-2 rounded-xl border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">
+            Já existe uma conta com este e-mail. Digite a senha dela uma vez para vincular o login com
+            Google.
+          </p>
+          <Input
+            type="password"
+            autoComplete="current-password"
+            placeholder="Senha da conta"
+            value={linkPassword}
+            onChange={event => setLinkPassword(event.target.value)}
+            className="h-10 bg-card"
+            autoFocus
+          />
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" disabled={!linkPassword || googleLoginMutation.isPending}>
+              {googleLoginMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              Vincular e entrar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setPendingGoogleCredential(null);
+                setLinkPassword("");
+              }}
+            >
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   );
 
@@ -420,7 +482,7 @@ export default function Login() {
               </form>
             )}
 
-            <SocialButtons />
+            {socialButtons}
 
           </div>
 

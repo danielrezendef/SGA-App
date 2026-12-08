@@ -1,10 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import bcrypt from "bcryptjs";
-import { SignJWT, jwtVerify } from "jose";
 import { webcrypto } from "node:crypto";
 import { z } from "zod";
-import { COOKIE_NAME } from "@shared/const";
-import { getSessionCookieOptions } from "./_core/cookies";
+import type { User } from "../drizzle/schema";
+import { clearSessionCookie, issueSessionCookie } from "./_core/session";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import {
@@ -23,7 +22,11 @@ import {
   getAgendamentosPorAno,
   getContratoById,
   getUserByEmail,
+  getUserByGoogleSub,
   getUserById,
+  incrementSessionVersion,
+  linkGoogleAccount,
+  setGoogleCalendarIncluirValor,
   listAgendamentos,
   listContratos,
   setDefaultContrato,
@@ -36,14 +39,15 @@ import {
   updateUserProfilePhoto,
   updateUserPassword,
 } from "./db";
-import { ENV } from "./_core/env";
 import { storagePut } from "./storage";
 import { OAuth2Client } from "google-auth-library";
 import {
   createGoogleCalendarAuthorizationUrl,
+  deleteAgendamentoFromGoogleCalendar,
   disconnectGoogleCalendar,
   isGoogleCalendarConfigured,
   listGoogleCalendars,
+  revokeGoogleCalendarAccess,
   selectGoogleCalendar,
   syncAgendamentoToGoogleCalendar,
 } from "./googleCalendar";
@@ -55,24 +59,57 @@ if (!globalThis.crypto) {
   globalThis.crypto = webcrypto as Crypto;
 }
 
-// ─── JWT helpers ──────────────────────────────────────────────────────────────
-const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? "wedding-secret-key");
-
-async function signToken(payload: { userId: number; email: string; role: string }) {
-  return new SignJWT(payload)
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("7d")
-    .sign(JWT_SECRET);
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+/** Só o que o cliente precisa: nunca devolver hash de senha nem tokens do Google. */
+function publicUser(user: User) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    profilePhoto: user.profilePhoto,
+    documentLogoKey: user.documentLogoKey,
+    role: user.role,
+    gerarContratoAutomaticamente: user.gerarContratoAutomaticamente,
+  };
 }
 
-async function verifyToken(token: string) {
-  try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
-    return payload as { userId: number; email: string; role: string };
-  } catch {
-    return null;
+/** Roda fora do ciclo da requisição (Google lento/fora do ar não atrasa a resposta). */
+function inBackground(label: string, task: () => Promise<unknown>) {
+  void task().catch(error => console.error(label, error));
+}
+
+const HORARIO_REGEX = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+const horarioSchema = z.string().regex(HORARIO_REGEX, "Horário inválido (use HH:MM)");
+
+export const GOOGLE_LINK_REQUIRES_PASSWORD =
+  "Já existe uma conta com este e-mail. Digite a senha dela para vincular o login com Google.";
+
+let googleLoginClient: { client: OAuth2Client; clientId: string } | null = null;
+function getGoogleLoginClient() {
+  // O client ID vem do servidor, nunca do navegador: é ele que garante que o
+  // token foi emitido para o SGA App (e não para outro site).
+  const clientId = process.env.GOOGLE_LOGIN_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || "";
+  if (!clientId) return null;
+  if (googleLoginClient?.clientId !== clientId) {
+    // Instância única: reaproveita o cache dos certificados do Google.
+    googleLoginClient = { client: new OAuth2Client(clientId), clientId };
   }
+  return googleLoginClient;
+}
+
+async function verifyGoogleCredential(credential: string) {
+  const google = getGoogleLoginClient();
+  if (!google) {
+    throw new TRPCError({ code: "NOT_IMPLEMENTED", message: "Login com Google não configurado." });
+  }
+  try {
+    const ticket = await google.client.verifyIdToken({ idToken: credential, audience: google.clientId });
+    const payload = ticket.getPayload();
+    if (payload?.sub && payload.email) return payload;
+  } catch (error) {
+    console.warn("Google login: token recusado", error instanceof Error ? error.message : error);
+  }
+  throw new TRPCError({ code: "UNAUTHORIZED", message: "Token Google inválido." });
 }
 
 // ─── Admin guard ──────────────────────────────────────────────────────────────
@@ -115,9 +152,7 @@ const authRouter = router({
       const user = await createUser({ name: input.name, email: input.email, password: hash });
       if (!user) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-      const token = await signToken({ userId: user.id, email: user.email!, role: user.role });
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
+      await issueSessionCookie(ctx.req, ctx.res, user);
 
       return { success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role } };
     }),
@@ -138,16 +173,13 @@ const authRouter = router({
       const valid = await bcrypt.compare(input.password, user.password);
       if (!valid) throw new TRPCError({ code: "UNAUTHORIZED", message: "Credenciais inválidas." });
 
-      const token = await signToken({ userId: user.id, email: user.email!, role: user.role });
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
+      await issueSessionCookie(ctx.req, ctx.res, user);
 
       return { success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role } };
     }),
 
   logout: publicProcedure.mutation(({ ctx }) => {
-    const cookieOptions = getSessionCookieOptions(ctx.req);
-    ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+    clearSessionCookie(ctx.req, ctx.res);
     return { success: true } as const;
   }),
 
@@ -164,7 +196,7 @@ const authRouter = router({
       if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
       await updateUserProfile(ctx.user.id, input);
       const updated = await getUserById(ctx.user.id);
-      return { success: true, user: updated };
+      return { success: true, user: updated ? publicUser(updated) : null };
     }),
 
   updateContratoAutomatico: protectedProcedure
@@ -177,7 +209,7 @@ const authRouter = router({
       if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
       await updateUserProfile(ctx.user.id, { gerarContratoAutomaticamente: input.gerarContratoAutomaticamente });
       const updated = await getUserById(ctx.user.id);
-      return { success: true, user: updated };
+      return { success: true, user: updated ? publicUser(updated) : null };
     }),
 
   generateProfilePhotoUploadUrl: protectedProcedure
@@ -208,7 +240,7 @@ const authRouter = router({
       if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
       await updateUserProfile(ctx.user.id, { profilePhoto: input.photoUrl });
       const updated = await getUserById(ctx.user.id);
-      return { success: true, user: updated };
+      return { success: true, user: updated ? publicUser(updated) : null };
     }),
 
   changePassword: protectedProcedure
@@ -232,6 +264,10 @@ const authRouter = router({
       const hash = await bcrypt.hash(input.newPassword, 12);
       await updateUserPassword(ctx.user.id, hash);
 
+      // Derruba as sessões abertas em outros aparelhos e renova a deste.
+      const refreshed = await incrementSessionVersion(ctx.user.id);
+      if (refreshed) await issueSessionCookie(ctx.req, ctx.res, refreshed);
+
       return { success: true };
     }),
 
@@ -240,54 +276,74 @@ const authRouter = router({
     .input(
       z.object({
         credential: z.string().min(1, "Token Google obrigatório"),
-        clientId: z.string().min(1, "Client ID obrigatório"),
+        // Só na primeira vez em que uma conta com senha passa a entrar pelo Google.
+        password: z.string().min(1).optional(),
+        // `clientId` enviado por versões antigas do cliente é ignorado (removido pelo zod).
       })
     )
     .mutation(async ({ input, ctx }) => {
-      try {
-        const client = new OAuth2Client(input.clientId);
-        const ticket = await client.verifyIdToken({
-          idToken: input.credential,
-          audience: input.clientId,
+      const payload = await verifyGoogleCredential(input.credential);
+      if (payload.email_verified !== true) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Confirme o e-mail da sua conta Google antes de entrar com ela.",
         });
-        const payload = ticket.getPayload();
-        if (!payload || !payload.email) {
-          throw new TRPCError({ code: "UNAUTHORIZED", message: "Token Google inválido." });
-        }
+      }
+      const { sub, email, name, picture } = payload as typeof payload & { sub: string; email: string };
 
-        const { email, name, picture } = payload;
+      try {
+        // 1) Conta já vinculada: identifica pelo "sub" (estável mesmo se o e-mail mudar).
+        let user = await getUserByGoogleSub(sub);
 
-        // Verifica se usuário já existe
-        let user = await getUserByEmail(email);
         if (!user) {
-          // Cria novo usuário com dados do Google
-          user = await createUserFromSocial({
-            name: name || email.split("@")[0],
-            email,
-            profilePhoto: picture || undefined,
-            loginMethod: "google",
-          });
-        } else {
-          // Atualiza foto se não tiver uma
-          if (!user.profilePhoto && picture) {
-            await updateUserProfilePhoto(user.id, picture);
+          const existing = await getUserByEmail(email);
+          if (existing) {
+            if (existing.googleSub && existing.googleSub !== sub) {
+              throw new TRPCError({
+                code: "CONFLICT",
+                message: "Este e-mail já está vinculado a outra conta Google.",
+              });
+            }
+            // 2) Conta com senha e sem vínculo: o dono prova que conhece a senha uma vez.
+            //    Impede que quem cadastrou o e-mail de outra pessoa (sem confirmação)
+            //    passe a compartilhar a conta quando o dono real entrar pelo Google.
+            if (existing.password) {
+              if (!input.password) {
+                throw new TRPCError({ code: "PRECONDITION_FAILED", message: GOOGLE_LINK_REQUIRES_PASSWORD });
+              }
+              const valid = await bcrypt.compare(input.password, existing.password);
+              if (!valid) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha incorreta." });
+            }
+            await linkGoogleAccount(existing.id, sub, existing.profilePhoto ? null : picture);
+            user = await getUserById(existing.id);
+          } else {
+            // 3) Primeiro acesso.
+            try {
+              user = await createUserFromSocial({
+                name: name || email.split("@")[0],
+                email,
+                profilePhoto: picture || undefined,
+                loginMethod: "google",
+                googleSub: sub,
+              });
+            } catch (error) {
+              // Duplo clique/requisições simultâneas: a outra já criou.
+              user = await getUserByGoogleSub(sub);
+              if (!user) throw error;
+            }
           }
+        } else if (!user.profilePhoto && picture) {
+          await updateUserProfilePhoto(user.id, picture);
         }
 
         if (!user) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-        const token = await signToken({ userId: user.id, email: user.email!, role: user.role });
-        const cookieOptions = getSessionCookieOptions(ctx.req);
-        ctx.res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
-
-        return {
-          success: true,
-          user: { id: user.id, name: user.name, email: user.email, role: user.role, profilePhoto: user.profilePhoto },
-        };
-      } catch (error: any) {
+        await issueSessionCookie(ctx.req, ctx.res, user);
+        return { success: true, user: publicUser(user) };
+      } catch (error) {
         if (error instanceof TRPCError) throw error;
         console.error("Google login error:", error);
-        throw new TRPCError({ code: "UNAUTHORIZED", message: "Falha na autenticação com Google." });
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Falha na autenticação com Google." });
       }
     }),
 
@@ -347,7 +403,7 @@ const agendamentosRouter = router({
       z.object({
         descricao: z.string().min(1, "Descrição do evento obrigatória"),
         dataEvento: z.string().min(1, "Data do evento obrigatória"),
-        horario: z.string().min(1, "Horário obrigatório"),
+        horario: horarioSchema,
         enderecoCerimonia: z.string().min(1, "Endereço obrigatório"),
         valorServico: z.string().regex(/^\d+(?:\.\d{1,2})?$/, "Valor do serviço deve conter somente números"),
         observacoes: z.string().optional(),
@@ -368,7 +424,7 @@ const agendamentosRouter = router({
         id: z.number(),
         descricao: z.string().optional(),
         dataEvento: z.string().optional(),
-        horario: z.string().optional(),
+        horario: horarioSchema.optional(),
         enderecoCerimonia: z.string().optional(),
         valorServico: z.string().regex(/^\d+(?:\.\d{1,2})?$/, "Valor do serviço deve conter somente números").optional(),
         status: z.enum(["orcamento", "confirmado", "concluido"]).optional(),
@@ -384,11 +440,10 @@ const agendamentosRouter = router({
       }
       const updated = await updateAgendamento(id, data);
       if (updated && (data.status === "confirmado" || updated.googleCalendarEventId)) {
-        try {
-          await syncAgendamentoToGoogleCalendar(updated);
-        } catch (error) {
-          console.error("Erro ao atualizar evento no Google Agenda:", error);
-        }
+        // Cria/atualiza, ou remove se voltou a orçamento.
+        inBackground("Erro ao atualizar evento no Google Agenda:", () =>
+          syncAgendamentoToGoogleCalendar(updated)
+        );
       }
       return updated;
     }),
@@ -407,12 +462,10 @@ const agendamentosRouter = router({
         throw new TRPCError({ code: "FORBIDDEN" });
       }
       const updated = await updateAgendamento(input.id, { status: input.status });
-      if (input.status === "confirmado" && updated) {
-        try {
-          await syncAgendamentoToGoogleCalendar(updated);
-        } catch (error) {
-          console.error("Erro ao sincronizar confirmação com Google Agenda:", error);
-        }
+      if (updated && (input.status === "confirmado" || updated.googleCalendarEventId)) {
+        inBackground("Erro ao sincronizar status com Google Agenda:", () =>
+          syncAgendamentoToGoogleCalendar(updated)
+        );
       }
       return updated;
     }),
@@ -429,6 +482,11 @@ const agendamentosRouter = router({
         });
       }
       await deleteAgendamento(input.id);
+      if (ag.googleCalendarEventId) {
+        inBackground("Erro ao excluir evento do Google Agenda:", () =>
+          deleteAgendamentoFromGoogleCalendar(ag)
+        );
+      }
       return { success: true };
     }),
 });
@@ -477,8 +535,9 @@ const cobrancasRouter = router({
 
       let googleCalendarSync: "synced" | "skipped" | "failed" = "skipped";
       try {
+        // Aguardado: a tela mostra se o evento foi para o Google Agenda.
         const syncResult = await syncAgendamentoToGoogleCalendar(ag);
-        googleCalendarSync = syncResult.status;
+        googleCalendarSync = syncResult.status === "synced" ? "synced" : "skipped";
       } catch (error) {
         googleCalendarSync = "failed";
         console.error("Erro ao sincronizar agendamento com Google Agenda:", error);
@@ -512,7 +571,14 @@ const cobrancasRouter = router({
         throw new TRPCError({ code: "FORBIDDEN" });
       }
       const { agendamentoId, ...rest } = input;
-      return updateCobranca(agendamentoId, rest as any);
+      const result = await updateCobranca(agendamentoId, rest as any);
+      // O valor do contrato aparece na descrição do evento.
+      if (rest.valor !== undefined && ag.googleCalendarEventId) {
+        inBackground("Erro ao atualizar valor no Google Agenda:", () =>
+          syncAgendamentoToGoogleCalendar(ag)
+        );
+      }
+      return result;
     }),
 });
 
@@ -531,14 +597,27 @@ const dashboardRouter = router({
 const googleCalendarRouter = router({
   status: protectedProcedure.query(async ({ ctx }) => {
     const user = await getUserById(ctx.user.id);
+    const connected = Boolean(user?.googleCalendarRefreshToken);
     return {
       configured: isGoogleCalendarConfigured(),
-      connected: Boolean(user?.googleCalendarRefreshToken),
+      connected,
+      // A conexão caiu (acesso revogado/expirado): o perfil pede para reconectar.
+      needsReconnect: !connected && Boolean(user?.googleCalendarError),
+      error: user?.googleCalendarError ?? null,
+      email: user?.googleCalendarEmail ?? null,
       connectedAt: user?.googleCalendarConnectedAt ?? null,
       calendarId: user?.googleCalendarId ?? "primary",
       calendarName: user?.googleCalendarName ?? "Agenda principal",
+      incluirValor: user?.googleCalendarIncluirValor ?? true,
     };
   }),
+
+  setIncluirValor: protectedProcedure
+    .input(z.object({ incluirValor: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      await setGoogleCalendarIncluirValor(ctx.user.id, input.incluirValor);
+      return { success: true, incluirValor: input.incluirValor };
+    }),
 
   calendars: protectedProcedure.query(async ({ ctx }) => {
     return listGoogleCalendars(ctx.user.id);
@@ -579,6 +658,8 @@ const usersRouter = router({
   delete: adminProcedure
     .input(z.object({ userId: z.number() }))
     .mutation(async ({ input }) => {
+      // Remove o acesso do SGA à agenda Google da pessoa antes de apagar a conta.
+      await revokeGoogleCalendarAccess(input.userId);
       await deleteUser(input.userId);
       return { success: true };
     }),

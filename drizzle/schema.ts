@@ -27,10 +27,20 @@ export const users = mysqlTable("users", {
   gerarContratoAutomaticamente: boolean("gerar_contrato_automaticamente")
     .notNull()
     .default(false),
+  /** Identificador estável ("sub") da conta Google usada no login. */
+  googleSub: varchar("google_sub", { length: 64 }).unique(),
+  /** Incrementado para invalidar todas as sessões abertas (ex.: troca de senha). */
+  sessionVersion: int("session_version").notNull().default(0),
   googleCalendarRefreshToken: text("google_calendar_refresh_token"),
   googleCalendarConnectedAt: timestamp("google_calendar_connected_at"),
   googleCalendarId: varchar("google_calendar_id", { length: 1024 }),
   googleCalendarName: varchar("google_calendar_name", { length: 255 }),
+  /** Conta Google conectada ao Google Agenda (exibida no perfil). */
+  googleCalendarEmail: varchar("google_calendar_email", { length: 320 }),
+  /** Motivo de a conexão ter caído (ex.: acesso revogado); pede reconexão. */
+  googleCalendarError: varchar("google_calendar_error", { length: 255 }),
+  /** Se o valor do serviço vai na descrição do evento do Google Agenda. */
+  googleCalendarIncluirValor: boolean("google_calendar_incluir_valor").notNull().default(true),
   // ─── Assinatura (cobrança pelo Mercado Pago) ───
   assinaturaStatus: mysqlEnum("assinatura_status", ["teste", "ativa", "cancelada", "isenta"])
     .default("teste")
@@ -72,6 +82,8 @@ export const agendamentos = mysqlTable("agendamentos", {
     .notNull(),
   observacoes: text("observacoes"),
   googleCalendarEventId: varchar("google_calendar_event_id", { length: 255 }),
+  /** Agenda do Google em que o evento foi gravado (para mover/excluir depois). */
+  googleCalendarCalendarId: varchar("google_calendar_calendar_id", { length: 1024 }),
   googleCalendarSyncedAt: timestamp("google_calendar_synced_at"),
   googleCalendarSyncError: text("google_calendar_sync_error"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),

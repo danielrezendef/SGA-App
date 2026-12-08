@@ -92,14 +92,17 @@ export default function PoliticaPrivacidade() {
           A conexão com o Google é opcional. No login, o SGA App utiliza os dados básicos
           autorizados pelo usuário para identificar a conta. Na integração com o Google
           Agenda, o aplicativo consulta a lista de agendas e seus nomes para exibir apenas
-          aquelas em que o usuário pode gravar eventos. Depois da escolha, o SGA App cria
-          ou atualiza nessa agenda os eventos originados pelos agendamentos confirmados.
+          aquelas em que o usuário pode gravar eventos, e o endereço de e-mail da conta
+          conectada, para mostrá-lo no perfil. Depois da escolha, o SGA App cria, atualiza
+          ou remove nessa agenda os eventos originados pelos agendamentos confirmados (por
+          exemplo, quando o agendamento é excluído ou volta a ser orçamento).
         </p>
         <p>
           O SGA App não importa nem exibe eventos preexistentes da agenda do usuário, não
           utiliza dados do Google para publicidade e não vende esses dados. O conteúdo
           enviado ao Google limita-se ao necessário para representar o agendamento, como
-          título, data, horário, local, observações e referência interna.
+          título, data, horário, local, observações, referência interna e, se o usuário
+          mantiver a opção ativada no perfil, o valor do serviço.
         </p>
         <p>
           O uso e a transferência de informações recebidas das APIs do Google pelo SGA App
@@ -114,9 +117,10 @@ export default function PoliticaPrivacidade() {
           , incluindo os requisitos de Uso Limitado.
         </p>
         <p>
-          Ao desconectar o Google Agenda no perfil, o token de atualização e a seleção da
-          agenda são removidos do SGA App. Eventos já criados no Google permanecem na conta
-          do usuário e podem ser excluídos diretamente no Google Agenda.
+          Ao desconectar o Google Agenda no perfil (ou ao excluir a conta), o SGA App revoga
+          a autorização junto ao Google e remove o token de atualização e a seleção da agenda.
+          Eventos já criados no Google permanecem na conta do usuário e podem ser excluídos
+          diretamente no Google Agenda.
         </p>
       </section>
 

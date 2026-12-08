@@ -21,8 +21,10 @@ export function getSessionCookieOptions(
   return {
     httpOnly: true,
     path: "/",
-    // Browsers reject SameSite=None cookies unless Secure=true.
-    sameSite: secure ? "none" : "lax",
+    // O app é servido na mesma origem da API: Lax basta e impede que outro site
+    // dispare mutações autenticadas (form POST cross-site não leva o cookie).
+    // Navegações GET de topo (ex.: volta do OAuth do Google) continuam levando.
+    sameSite: "lax",
     secure,
   };
 }

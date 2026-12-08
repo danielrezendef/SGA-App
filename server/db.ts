@@ -104,6 +104,7 @@ export async function createUserFromSocial(data: {
   email: string;
   profilePhoto?: string;
   loginMethod: string;
+  googleSub?: string;
 }) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -114,10 +115,38 @@ export async function createUserFromSocial(data: {
     email: data.email,
     profilePhoto: data.profilePhoto ?? null,
     loginMethod: data.loginMethod,
+    googleSub: data.googleSub ?? null,
     role: "user",
     lastSignedIn: new Date(),
   });
-  return getUserByEmail(data.email);
+  return data.googleSub ? getUserByGoogleSub(data.googleSub) : getUserByEmail(data.email);
+}
+
+export async function getUserByGoogleSub(googleSub: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select(userColumns).from(users).where(eq(users.googleSub, googleSub)).limit(1);
+  return result[0];
+}
+
+/** Vincula a conta Google (pelo "sub") a um usuário existente. */
+export async function linkGoogleAccount(userId: number, googleSub: string, profilePhoto?: string | null) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const updates: Record<string, unknown> = { googleSub, lastSignedIn: new Date() };
+  if (profilePhoto) updates.profilePhoto = profilePhoto;
+  await db.update(users).set(updates).where(eq(users.id, userId));
+}
+
+/** Invalida todas as sessões abertas do usuário. */
+export async function incrementSessionVersion(userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .update(users)
+    .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
+    .where(eq(users.id, userId));
+  return getUserById(userId);
 }
 
 export async function updateUserProfilePhoto(userId: number, photoUrl: string) {
@@ -178,16 +207,57 @@ export async function updateUserPassword(userId: number, passwordHash: string) {
 
 export async function saveGoogleCalendarConnection(
   userId: number,
-  encryptedRefreshToken: string
+  data: { encryptedRefreshToken: string; email: string | null; resetSelection: boolean }
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db
     .update(users)
     .set({
-      googleCalendarRefreshToken: encryptedRefreshToken,
+      googleCalendarRefreshToken: data.encryptedRefreshToken,
       googleCalendarConnectedAt: new Date(),
+      googleCalendarEmail: data.email,
+      googleCalendarError: null,
+      // Outra conta Google: a agenda escolhida antes não existe nela.
+      ...(data.resetSelection ? { googleCalendarId: null, googleCalendarName: null } : {}),
     })
+    .where(eq(users.id, userId));
+}
+
+/** Regrava o refresh token cifrado (rotação de chave). */
+export async function updateGoogleCalendarRefreshToken(userId: number, encryptedRefreshToken: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .update(users)
+    .set({ googleCalendarRefreshToken: encryptedRefreshToken })
+    .where(eq(users.id, userId));
+}
+
+/**
+ * A autorização deixou de valer (revogada, expirada ou ilegível): apaga o token
+ * e guarda o motivo para o perfil pedir reconexão. A agenda escolhida e a conta
+ * são mantidas para a reconexão com a mesma conta não perder a seleção.
+ */
+export async function markGoogleCalendarReconnect(userId: number, reason: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .update(users)
+    .set({
+      googleCalendarRefreshToken: null,
+      googleCalendarConnectedAt: null,
+      googleCalendarError: reason.slice(0, 255),
+    })
+    .where(eq(users.id, userId));
+}
+
+export async function setGoogleCalendarIncluirValor(userId: number, incluirValor: boolean) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .update(users)
+    .set({ googleCalendarIncluirValor: incluirValor })
     .where(eq(users.id, userId));
 }
 
@@ -217,6 +287,8 @@ export async function removeGoogleCalendarConnection(userId: number) {
       googleCalendarConnectedAt: null,
       googleCalendarId: null,
       googleCalendarName: null,
+      googleCalendarEmail: null,
+      googleCalendarError: null,
     })
     .where(eq(users.id, userId));
 }
@@ -372,16 +444,19 @@ export async function updateAgendamentoGoogleCalendarSync(
   id: number,
   data: {
     eventId?: string | null;
+    calendarId?: string | null;
     syncedAt?: Date | null;
     error?: string | null;
   }
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+  // Campos undefined não entram no UPDATE (só altera o que foi informado).
   await db
     .update(agendamentos)
     .set({
       googleCalendarEventId: data.eventId,
+      googleCalendarCalendarId: data.calendarId,
       googleCalendarSyncedAt: data.syncedAt,
       googleCalendarSyncError: data.error,
     })

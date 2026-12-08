@@ -51,6 +51,13 @@ export default function Perfil() {
     },
     onError: error => toast.error(error.message),
   });
+  const calendarIncluirValorMutation = trpc.googleCalendar.setIncluirValor.useMutation({
+    onSuccess: async ({ incluirValor }) => {
+      await calendarStatus.refetch();
+      toast.success(incluirValor ? "O valor será incluído nos eventos." : "O valor não será mais incluído nos eventos.");
+    },
+    onError: error => toast.error(error.message),
+  });
 
   const [gerarContratoAutomaticamente, setGerarContratoAutomaticamente] = useState(
     Boolean(user?.gerarContratoAutomaticamente ?? false)
@@ -60,6 +67,11 @@ export default function Perfil() {
     ? calendarList.data?.find(calendar => calendar.primary)?.id
     : calendarStatus.data?.calendarId;
 
+  // Se a listagem falhar porque o Google revogou o acesso, o status muda para "reconectar".
+  useEffect(() => {
+    if (calendarList.error) void calendarStatus.refetch();
+  }, [calendarList.error]);
+
   useEffect(() => {
     setGerarContratoAutomaticamente(Boolean(user?.gerarContratoAutomaticamente ?? false));
   }, [user?.gerarContratoAutomaticamente]);
@@ -67,13 +79,21 @@ export default function Perfil() {
   useEffect(() => {
     const result = new URLSearchParams(window.location.search).get("googleCalendar");
     if (!result) return;
+    const failures: Record<string, string> = {
+      missing_scope: "Para conectar, marque as permissões de agenda na tela do Google.",
+      no_refresh_token: "O Google não concedeu acesso permanente. Tente conectar novamente.",
+      expired: "O link de conexão expirou. Clique em conectar de novo.",
+      session: "Sua sessão expirou. Entre novamente e repita a conexão.",
+      mismatch: "Esta conexão foi iniciada por outro usuário do SGA. Clique em conectar a partir da sua conta.",
+      not_configured: "A integração com o Google Agenda não está configurada no servidor.",
+    };
     if (result === "connected") {
       toast.success("Google Agenda conectado com sucesso.");
       void calendarStatus.refetch();
     } else if (result === "cancelled") {
       toast.info("Conexão com Google Agenda cancelada.");
     } else {
-      toast.error("Não foi possível conectar o Google Agenda.");
+      toast.error(failures[result] ?? "Não foi possível conectar o Google Agenda.");
     }
     window.history.replaceState({}, "", window.location.pathname);
   }, []);
@@ -437,7 +457,10 @@ export default function Perfil() {
                   <div className="flex items-start gap-3">
                     <CheckCircle2 className="mt-0.5 w-5 h-5 text-terracotta-deep" />
                     <div>
-                      <p className="text-sm font-medium">Google Agenda conectado</p>
+                      <p className="text-sm font-medium">
+                        Google Agenda conectado
+                        {calendarStatus.data.email ? ` (${calendarStatus.data.email})` : ""}
+                      </p>
                       <p className="text-sm text-muted-foreground">
                         Escolha abaixo em qual agenda os novos eventos serão gravados.
                       </p>
@@ -495,22 +518,52 @@ export default function Perfil() {
                     </p>
                   </div>
                 )}
+
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="google-calendar-incluir-valor">Incluir o valor do serviço no evento</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Desative se a agenda for compartilhada com outras pessoas. Vale para os eventos
+                      gravados a partir de agora.
+                    </p>
+                  </div>
+                  <Switch
+                    id="google-calendar-incluir-valor"
+                    checked={calendarStatus.data.incluirValor}
+                    onCheckedChange={incluirValor => calendarIncluirValorMutation.mutate({ incluirValor })}
+                    disabled={calendarIncluirValorMutation.isPending}
+                  />
+                </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm text-muted-foreground">
-                  Autorize o SGA App e depois escolha em qual agenda os eventos serão gravados.
-                </p>
-                <Button
-                  type="button"
-                  onClick={handleConnectGoogleCalendar}
-                  disabled={calendarAuthorizationMutation.isPending}
-                >
-                  {calendarAuthorizationMutation.isPending && (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  )}
-                  Conectar Google Agenda
-                </Button>
+              <div className="space-y-4">
+                {calendarStatus.data.needsReconnect && (
+                  <div className="flex items-start gap-3 rounded-[1.25rem] border border-terracotta/25 bg-terracotta-mist/40 p-4 dark:bg-terracotta/10">
+                    <AlertCircle className="mt-0.5 w-5 h-5 shrink-0 text-terracotta-deep" />
+                    <div>
+                      <p className="text-sm font-medium">A conexão com o Google Agenda caiu</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {calendarStatus.data.error} Os eventos não estão sendo sincronizados até você
+                        reconectar{calendarStatus.data.email ? ` a conta ${calendarStatus.data.email}` : ""}.
+                      </p>
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm text-muted-foreground">
+                    Autorize o SGA App e depois escolha em qual agenda os eventos serão gravados.
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={handleConnectGoogleCalendar}
+                    disabled={calendarAuthorizationMutation.isPending}
+                  >
+                    {calendarAuthorizationMutation.isPending && (
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    )}
+                    {calendarStatus.data.needsReconnect ? "Reconectar Google Agenda" : "Conectar Google Agenda"}
+                  </Button>
+                </div>
               </div>
             )}
         </SettingsSection>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Check, CheckCircle2, CreditCard, Loader2, QrCode, Sparkles } from "lucide-react";
+import { Check, CheckCircle2, CreditCard, Loader2, QrCode, Sparkles, Wallet } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import PageHeader from "@/components/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,6 +18,9 @@ const PACOTES = [
   { plano: "semestral", nome: "Semestral", meses: 6 },
   { plano: "anual", nome: "Anual", meses: 12 },
 ] as const;
+
+/** Botões dos planos: mesma largura e altura em todos os cartões; o texto quebra em vez de vazar. */
+const BOTAO_PLANO = "h-auto min-h-10 w-full whitespace-normal py-2 text-center leading-tight";
 
 const RECURSOS = [
   "Agendamentos e calendário sem limite",
@@ -276,16 +279,22 @@ export default function Assinatura() {
               <CabecalhoPlano nome="Mensal" preco={s.precos.mensal} meses={1} precoMensal={s.precos.mensal} />
               <div className="mt-auto space-y-2">
                 <Button
-                  className="w-full"
+                  className={BOTAO_PLANO}
                   disabled={ocupado || !s.pagamentosConfigurados || cartaoAtivo}
                   onClick={() => iniciarPagamento(() => cartao.mutateAsync())}
                 >
-                  {cartao.isPending ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
-                  {cartaoAtivo ? "Renovação automática ativa" : "Cartão (renova sozinho)"}
+                  {cartao.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : cartaoAtivo ? (
+                    <Check className="size-4" />
+                  ) : (
+                    <CreditCard className="size-4" />
+                  )}
+                  {cartaoAtivo ? "Cartão ativo" : "Assinar no cartão"}
                 </Button>
                 <Button
                   variant="outline"
-                  className="w-full"
+                  className={BOTAO_PLANO}
                   disabled={ocupado || !s.pagamentosConfigurados}
                   onClick={() => iniciarPagamento(() => avulso.mutateAsync({ plano: "mensal" }))}
                 >
@@ -294,7 +303,7 @@ export default function Assinatura() {
                   ) : (
                     <QrCode className="size-4" />
                   )}
-                  Pagar 1 mês no Pix
+                  Pagar no Pix
                 </Button>
               </div>
             </Card>
@@ -310,15 +319,21 @@ export default function Assinatura() {
                 />
                 <div className="mt-auto space-y-2">
                   <Button
-                    className="w-full"
-                    variant={plano === "anual" ? "default" : "outline"}
+                    className={BOTAO_PLANO}
                     disabled={ocupado || !s.pagamentosConfigurados}
                     onClick={() => iniciarPagamento(() => avulso.mutateAsync({ plano }))}
                   >
-                    {avulso.isPending && avulso.variables?.plano === plano && <Loader2 className="size-4 animate-spin" />}
+                    {avulso.isPending && avulso.variables?.plano === plano ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Wallet className="size-4" />
+                    )}
                     Pagar {meses} meses
                   </Button>
-                  <p className="text-center text-xs text-muted-foreground">Pix ou cartão, pagamento único.</p>
+                  {/* Mesma altura do segundo botão do plano mensal, para os botões ficarem alinhados. */}
+                  <p className="flex min-h-10 items-center justify-center text-center text-xs leading-tight text-muted-foreground">
+                    Pix ou cartão, pagamento único
+                  </p>
                 </div>
               </Card>
             ))}
@@ -345,7 +360,7 @@ function CabecalhoPlano(props: { nome: string; preco: number; meses: number; pre
       </div>
       <p className="mt-2 text-3xl font-normal tabular">{brl(preco)}</p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {meses === 1 ? "por mês" : `${meses} meses · equivale a ${brl(preco / meses)}/mês`}
+        {meses === 1 ? "por mês · no cartão, renova sozinho" :`${meses} meses · equivale a ${brl(preco / meses)}/mês`}
       </p>
       {economia > 0.005 && (
         <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-terracotta-mist px-2.5 py-0.5 text-xs font-medium text-terracotta-deep dark:bg-terracotta/25 dark:text-sand">

@@ -102,8 +102,9 @@ Adicione as seguintes variáveis de ambiente:
 |----------|-------|-----------|
 | `DATABASE_URL` | `postgresql://...` | String de conexão do PostgreSQL (copie do banco) |
 | `NODE_ENV` | `production` | Ambiente de produção |
-| `JWT_SECRET` | `sua-chave-secreta-aqui` | Chave para assinar JWTs (gere uma string aleatória forte) |
-| `VITE_GOOGLE_CLIENT_ID` | `seu-google-client-id` | ID do cliente Google OAuth |
+| `JWT_SECRET` | `sua-chave-secreta-aqui` | **Obrigatória** (o servidor não sobe sem ela em produção). Chave das sessões; use 32+ caracteres aleatórios |
+| `VITE_GOOGLE_CLIENT_ID` | `seu-google-client-id` | ID do cliente Google OAuth (precisa existir no build e é usada pelo servidor para validar o login) |
+| `GOOGLE_TOKEN_ENCRYPTION_KEY` | `outra-chave-aleatoria` | Chave dos tokens do Google Agenda (veja `GOOGLE_CALENDAR_SETUP.md`) |
 | `VITE_APP_TITLE` | `SGA App` | Título da aplicação |
 | `VITE_APP_LOGO` | `https://...` | URL do logo (opcional) |
 
@@ -124,10 +125,11 @@ Copie o resultado e use como `JWT_SECRET`.
 3. Vá para **"APIs & Services"** → **"Credentials"**
 4. Clique em **"Create Credentials"** → **"OAuth 2.0 Client ID"**
 5. Selecione **"Web application"**
-6. Adicione URIs autorizados:
-   - `https://seu-projeto.railway.app` (substitua pelo seu domínio)
-   - `https://seu-projeto.railway.app/api/oauth/callback`
-   - `http://localhost:3000` (para testes locais)
+6. Em **Origens JavaScript autorizadas** (é o que o botão "Continuar com Google" usa):
+   - `https://seu-dominio` (ex.: `https://sgaapp.com.br`; inclua `https://www.` se o site também abrir por ele)
+   - `http://localhost:3000` e `http://localhost` (para testes locais)
+   O login com Google não usa URI de redirecionamento. As URIs de redirecionamento do
+   Google Agenda estão em `GOOGLE_CALENDAR_SETUP.md`.
 7. Copie o **Client ID** e adicione em `VITE_GOOGLE_CLIENT_ID`
 
 ---
@@ -258,9 +260,9 @@ Na dashboard do Railway, clique em **"Logs"** para ver o que está acontecendo.
 ### Problema: "Google login não funciona"
 
 **Solução:**
-1. Verifique se `VITE_GOOGLE_CLIENT_ID` está correto
-2. Verifique se o domínio está autorizado no Google Cloud Console
-3. Verifique se a URL de callback está exata: `https://seu-projeto.railway.app/api/oauth/callback`
+1. Verifique se `VITE_GOOGLE_CLIENT_ID` está correto e se estava definido no momento do build
+2. Verifique se o domínio exato (com `https://`, sem barra no final) está em **Origens JavaScript autorizadas**
+3. Se aparecer "Confirme o e-mail da sua conta Google", a conta Google ainda não tem e-mail verificado
 
 ### Problema: "Página em branco ou erro 500"
 
