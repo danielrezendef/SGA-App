@@ -172,7 +172,7 @@ export default function RepertorioMusicaModal({
               </Button>
             </div>
           </form>
-          <div className="rounded-xl border bg-muted/20 p-3 min-w-0">
+          <div className="rounded-[1.25rem] border border-border/70 bg-linen/40 p-3 min-w-0 dark:bg-muted/20">
             <Label className="flex items-center gap-2 mb-2">
               <History className="w-4 h-4" /> Sugestões e histórico
             </Label>
@@ -196,7 +196,7 @@ export default function RepertorioMusicaModal({
                     <button
                       type="button"
                       key={`${item.titulo}-${item.artista}-${index}`}
-                      className="w-full text-left rounded-lg border bg-card p-3 hover:border-primary transition-colors"
+                      className="w-full text-left rounded-2xl border border-border/70 bg-card p-3 hover:border-terracotta/50 hover:bg-linen/60 transition-colors"
                       onClick={() => {
                         setValue("titulo", item.titulo, {
                           shouldValidate: true,

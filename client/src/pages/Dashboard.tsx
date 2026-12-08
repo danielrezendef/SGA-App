@@ -1,306 +1,359 @@
 import { useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAppAuth } from "@/contexts/AuthContext";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
-import {
-  Calendar,
-  TrendingUp,
-  DollarSign,
   Clock,
-  CheckCircle2,
-  AlertCircle,
-  Zap,
   MapPin,
-  Receipt,
   ListMusic,
+  ArrowRight,
+  ArrowUpRight,
+  Sparkles,
 } from "lucide-react";
 import { useLocation } from "wouter";
-import StatusBadge, { getStatusAccentClass } from "@/components/StatusBadge";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import StatusBadge, { getStatusAccentClass, getStatusFillClass } from "@/components/StatusBadge";
 import { formatDateSafe } from "@shared/dateUtils";
 import { getRepertorioButtonClass } from "@/lib/repertorioStatus";
+import { SectionLabel } from "@/components/PageHeader";
+import WeatherCard from "@/components/weather/WeatherCard";
+import AgendamentosAnoChart from "@/components/dashboard/AgendamentosAnoChart";
+import { AnimatedNumber, GrowBar, enterStyle, useRevealTrigger, useScrollReveal } from "@/components/dashboard/animated";
 
-const MONTH_NAMES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+const fmtInt = (v: number) => String(Math.round(v));
+const fmtPct = (v: number) => `${Math.round(v)}%`;
+
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
 
+function greetingFor(date: Date) {
+  const h = date.getHours();
+  if (h < 12) return "Bom dia";
+  if (h < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+const STATUS_INFO: Record<string, { label: string }> = {
+  orcamento: { label: "Orçamento" },
+  confirmado: { label: "Confirmado" },
+  concluido: { label: "Concluído" },
+};
+
+/** Anel de progresso no estilo do timer "25:00" / medidor "23.6°". */
+function RingGauge({ value, className, delay = 0 }: { value: number; className?: string; delay?: number }) {
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const arc = circumference * 0.75;
+  // Começa vazio e preenche quando o bloco aparece na tela.
+  const [ref, entered] = useRevealTrigger<SVGSVGElement>(delay);
+  const pct = entered ? Math.max(0, Math.min(1, value)) : 0;
+  return (
+    <svg ref={ref} viewBox="0 0 120 120" className={className} aria-hidden="true">
+      <circle
+        cx="60"
+        cy="60"
+        r={radius}
+        fill="none"
+        stroke="rgb(42 37 34 / 0.1)"
+        strokeWidth="5"
+        strokeLinecap="round"
+        strokeDasharray={`${arc} ${circumference}`}
+        transform="rotate(135 60 60)"
+      />
+      <circle
+        cx="60"
+        cy="60"
+        r={radius}
+        fill="none"
+        stroke="var(--sga-terracotta-deep)"
+        strokeWidth="5"
+        strokeLinecap="round"
+        strokeDasharray={`${arc * pct} ${circumference}`}
+        transform="rotate(135 60 60)"
+        style={{ transition: "stroke-dasharray 1500ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+      />
+    </svg>
+  );
+}
+
 export default function Dashboard() {
   const { user } = useAppAuth();
   const { data: stats, isLoading } = trpc.dashboard.stats.useQuery();
+  // Todos os objetos do painel entram à medida que aparecem na rolagem.
+  const revealRef = useScrollReveal<HTMLDivElement>([isLoading, stats], { stepMs: 160 });
   const [, navigate] = useLocation();
+  const now = new Date();
 
-  const chartData = useMemo(() => {
-    if (!stats?.porMes) return [];
-    return stats.porMes.map((item: { mes: string; count: number }) => {
-      const [year, month] = item.mes.split("-");
-      return {
-        name: MONTH_NAMES[parseInt(month) - 1],
-        total: item.count,
-      };
+  const statusCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    stats?.porStatus?.forEach((item: { status: string; count: number }) => {
+      map[item.status] = item.count;
     });
+    return map;
   }, [stats]);
 
-  const statusMap: Record<string, { label: string; color: string }> = {
-    orcamento: { label: "Orçamento", color: "oklch(0.55 0.10 220)" },
-    confirmado: { label: "Confirmado", color: "oklch(0.55 0.15 145)" },
-    concluido: { label: "Concluído", color: "oklch(0.45 0.02 30)" },
-  };
+  const totalStatus = Object.values(statusCounts).reduce((a, b) => a + b, 0);
+  const valorConfirmado = stats?.valorConfirmado ?? 0;
+  const valorOrcamento = stats?.valorOrcamento ?? 0;
+  const pipeline = valorConfirmado + valorOrcamento;
+  const confirmadoPct = pipeline > 0 ? Math.round((valorConfirmado / pipeline) * 100) : 0;
+  const totalMes = stats?.totalMes ?? 0;
+  const totalAno = stats?.totalAno ?? 0;
 
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-32 rounded-xl" />
+        <Skeleton className="h-28 w-80 rounded-3xl" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-64 rounded-[1.75rem]" />
           ))}
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Skeleton className="h-80 rounded-xl lg:col-span-2" />
-          <Skeleton className="h-80 rounded-xl" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <Skeleton className="h-96 rounded-[1.75rem] lg:col-span-7" />
+          <Skeleton className="h-96 rounded-[1.75rem] lg:col-span-5" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">
-          Olá, {user?.name?.split(" ")[0]} 
-          <span className="ml-2 text-primary">✦</span>
-        </h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          Aqui está um resumo dos seus agendamentos
-        </p>
-      </div>
+    <div ref={revealRef} className="-mt-2 space-y-6">
+      {/* Topo: saudação + clima + este mês */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-stretch">
+        <div className="flex min-w-0 flex-col justify-between gap-5">
+          <div data-reveal className="dash-in" style={enterStyle(0)}>
+            <h1 data-reveal className="dash-pop text-[2.75rem] font-semibold uppercase leading-[0.92] tracking-[-0.02em] text-foreground sm:text-6xl lg:text-7xl">
+              {greetingFor(now)}
+              <span className="accent-dot" />
+            </h1>
+            <p data-reveal className="dash-pop mt-3 text-lg font-normal text-muted-foreground sm:text-xl">
+              Olá, {user?.name?.split(" ")[0]}. Tudo à vista, tudo em ordem.
+            </p>
+          </div>
+          <div data-reveal className="dash-in mt-8 w-full" style={enterStyle(120)}>
+            <WeatherCard compact className="w-full" />
+          </div>
+        </div>
+        {/* Cartão escuro: este mês */}
+        <div
+          data-reveal className="surface-ink dash-in dash-lift relative flex flex-col justify-between gap-5 overflow-hidden rounded-[1.75rem] p-6"
+          style={enterStyle(200)}
+        >
+          <div data-reveal className="dash-pop flex items-start justify-between">
+            <p className="eyebrow text-ink/75">Este mês</p>
+            <button
+              type="button"
+              onClick={() => navigate("/calendario")}
+              className="flex size-8 items-center justify-center rounded-full bg-ink/8 text-ink/80 transition-colors hover:bg-ink/15 hover:text-ink"
+              aria-label="Abrir calendário"
+            >
+              <ArrowUpRight className="h-4 w-4" />
+            </button>
+          </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-border/50 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Este mês</p>
-                <p className="text-3xl font-bold mt-1">{stats?.totalMes ?? 0}</p>
-                <p className="text-xs text-muted-foreground mt-1">Agendamentos</p>
-              </div>
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-primary/10">
-                <Calendar className="w-5 h-5 text-primary" />
+          <div className="relative flex items-center gap-4">
+            <div data-reveal className="dash-pop relative size-32 shrink-0">
+              <RingGauge
+                value={totalAno > 0 ? totalMes / totalAno : 0}
+                delay={100}
+                className="absolute inset-0 size-full"
+              />
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <AnimatedNumber value={totalMes} delay={100} format={fmtInt} className="text-5xl font-normal leading-none" />
+                <span className="mt-1 text-[0.6rem] uppercase tracking-[0.12em] text-ink/65">eventos</span>
               </div>
             </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/50 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Este ano</p>
-                <p className="text-3xl font-bold mt-1">{stats?.totalAno ?? 0}</p>
-                <p className="text-xs text-muted-foreground mt-1">Agendamentos</p>
-              </div>
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-champagne/40">
-                <TrendingUp className="w-5 h-5 text-gold" />
-              </div>
+            <div data-reveal className="dash-pop min-w-0 space-y-1">
+              <p className="text-sm text-ink/75">Agendamentos em</p>
+              <p className="font-display text-2xl font-semibold capitalize">{format(now, "MMMM", { locale: ptBR })}</p>
+              <p className="text-xs text-ink/60">
+                <AnimatedNumber value={totalAno} delay={100} format={fmtInt} /> no ano
+              </p>
             </div>
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card className="border-border/50 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">A receber</p>
-                <p className={`text-2xl font-bold mt-1 ${getStatusAccentClass("confirmado")}`}>
-                  {formatCurrency(stats?.valorConfirmado ?? 0)}
+          <div className="grid grid-cols-3 divide-x divide-ink/10 border-t border-ink/10 pt-4">
+            {(["orcamento", "confirmado", "concluido"] as const).map(status => (
+              <div key={status} data-reveal className="dash-pop px-3 first:pl-0">
+                <AnimatedNumber
+                  value={statusCounts[status] ?? 0}
+                  delay={100}
+                  format={fmtInt}
+                  className="block text-2xl font-normal leading-none"
+                />
+                <p className="mt-1.5 text-[0.6rem] uppercase tracking-[0.12em] text-ink/65">
+                  {STATUS_INFO[status].label}
                 </p>
-                <p className="text-xs text-muted-foreground mt-1">Valor total confirmados a receber</p>
               </div>
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center status-confirmado">
-                <DollarSign className="w-5 h-5" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            ))}
+          </div>
+        </div>
 
-        <Card className="border-border/50 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Em Orçamento</p>
-                <p className={`text-2xl font-bold mt-1 ${getStatusAccentClass("orcamento")}`}>
-                  {formatCurrency(stats?.valorOrcamento ?? 0)}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">Receita em orçamento</p>
-              </div>
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center status-orcamento">
-                <Receipt className="w-5 h-5" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      </section>
 
-      {/* Charts + Status */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Bar chart */}
-        <Card className="lg:col-span-2 border-border/50">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-base font-semibold">Agendamentos por mês</CardTitle>
-            <CardDescription>Últimos 6 meses</CardDescription>
-          </CardHeader>
-          <CardContent className="pl-0 pr-6">
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={chartData} barSize={32}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
-                  <YAxis
-                    width={28}
-                    tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
-                    axisLine={false}
-                    tickLine={false}
-                    allowDecimals={false}
-                  />
-                  <Tooltip
-                    cursor={false}
-                    contentStyle={{ borderRadius: "8px", border: "1px solid var(--border)", background: "var(--popover)", color: "var(--popover-foreground)", fontSize: "12px" }}
-                    formatter={(v) => [v, "Agendamentos"]}
-                  />
-                  <Bar dataKey="total" fill="var(--chart-1)" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+      {/* Próximos eventos + financeiro + status */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
+        {/* Próximos eventos (lista "Today") */}
+        <Card
+          data-reveal
+          data-reveal-offset="320"
+          data-reveal-stagger="250"
+          className="dash-in gap-0 py-0"
+          style={enterStyle(280)}
+        >
+          <div data-reveal className="dash-pop flex items-center justify-between px-6 pt-6 pb-3">
+            <div>
+              <h2 className="font-display text-xl font-semibold leading-tight">Próximos eventos</h2>
+              <p className="text-xs text-muted-foreground">Agendamentos nos próximos 60 dias</p>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => navigate("/agendamentos")} className="text-terracotta-deep">
+              Ver todos <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <CardContent className="px-3 pb-4">
+            {stats?.proximosEventos && stats.proximosEventos.length > 0 ? (
+              <div className="divide-y divide-border/60">
+                {stats.proximosEventos.map((ev: any) => (
+                  <div
+                    key={ev.id}
+                    onClick={() => navigate(`/agendamentos/${ev.id}`)}
+                    data-reveal
+                    data-reveal-late
+                    className="dash-row group flex cursor-pointer items-center gap-4 rounded-2xl px-3 py-3 transition-[background-color,transform] duration-300 hover:translate-x-1 hover:bg-linen/80 dark:hover:bg-muted/50"
+                  >
+                    <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-full border border-border bg-card shadow-[var(--shadow-soft)] transition-transform duration-300 group-hover:scale-105">
+                      <span className="text-[0.55rem] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                        {formatDateSafe(ev.dataEvento, "MMM")}
+                      </span>
+                      <span className={`text-lg font-medium leading-none tabular ${getStatusAccentClass(ev.status)}`}>
+                        {formatDateSafe(ev.dataEvento, "dd")}
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[0.95rem] font-medium">{ev.descricao}</p>
+                      <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1 tabular">
+                          <Clock className="h-3 w-3" />
+                          {ev.horario?.slice(0, 5)}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-1">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{ev.enderecoCerimonia}</span>
+                        </span>
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className={`h-8 shrink-0 ${getRepertorioButtonClass(ev.repertorioStatus)}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        navigate(`/agendamentos/${ev.id}/repertorio`);
+                      }}
+                    >
+                      <ListMusic className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Repertório</span>
+                    </Button>
+                    <div className="hidden sm:block">
+                      <StatusBadge status={ev.status} />
+                    </div>
+                  </div>
+                ))}
+              </div>
             ) : (
-              <div className="h-[220px] flex items-center justify-center text-muted-foreground text-sm">
-                Nenhum dado disponível
+              <div data-reveal className="dash-pop py-14 text-center">
+                <Sparkles className="mx-auto mb-3 h-9 w-9 text-sand" strokeWidth={1.3} />
+                <p className="text-sm text-muted-foreground">Nenhum evento nos próximos 60 dias</p>
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Status breakdown */}
-        <Card className="border-border/50">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-base font-semibold">Por status</CardTitle>
-            <CardDescription>Distribuição atual</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {stats?.porStatus && stats.porStatus.length > 0 ? (
-              stats.porStatus.map((item: { status: string; count: number }) => {
-                const info = statusMap[item.status] ?? { label: item.status, color: "var(--muted-foreground)" };
-                const total = stats.porStatus.reduce((a: number, b: { count: number }) => a + b.count, 0);
-                const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
+        {/* Financeiro */}
+        <Card data-reveal className="dash-in dash-lift justify-between gap-4 p-5" style={enterStyle(360)}>
+          <div data-reveal className="dash-pop flex items-start justify-between">
+            <SectionLabel>Financeiro</SectionLabel>
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="size-1.5 rounded-full bg-terracotta" /> Atualizado
+            </span>
+          </div>
+          <div data-reveal className="dash-pop">
+            <p className="text-sm text-muted-foreground">A receber</p>
+            <p className={`mt-1 text-[2.1rem] font-normal leading-tight tabular tracking-tight ${getStatusAccentClass("confirmado")}`}>
+              <AnimatedNumber value={valorConfirmado} delay={100} duration={1600} format={formatCurrency} />
+            </p>
+          </div>
+          <div data-reveal className="dash-pop space-y-3">
+            <GrowBar pct={confirmadoPct} delay={100} trackClassName="h-2.5 w-full" className={getStatusFillClass("confirmado")} />
+            <div className="flex items-end justify-between gap-4 border-t border-border/70 pt-3">
+              <div>
+                <p className="eyebrow text-[0.6rem]">Em orçamento</p>
+                <p className={`mt-1 text-xl font-normal tabular ${getStatusAccentClass("orcamento")}`}>
+                  <AnimatedNumber value={valorOrcamento} delay={200} duration={1600} format={formatCurrency} />
+                </p>
+              </div>
+              <p className="text-right text-xs text-muted-foreground">
+                <AnimatedNumber value={confirmadoPct} delay={200} format={fmtPct} className="text-base font-medium text-foreground" />
+                <br />já confirmado
+              </p>
+            </div>
+          </div>
+        </Card>
+
+        {/* Por status */}
+        <Card data-reveal className="dash-in dash-lift gap-0 p-5" style={enterStyle(440)}>
+          <div data-reveal className="dash-pop flex items-start justify-between">
+            <SectionLabel>Por status</SectionLabel>
+            <span className="text-xs text-muted-foreground">
+              <AnimatedNumber value={totalStatus} delay={100} format={fmtInt} /> no total
+            </span>
+          </div>
+          <div className="mt-3 divide-y divide-border/70">
+            {totalStatus > 0 ? (
+              (["orcamento", "confirmado", "concluido"] as const).map(status => {
+                const count = statusCounts[status] ?? 0;
+                const pct = totalStatus > 0 ? Math.round((count / totalStatus) * 100) : 0;
+                const delay = 100;
                 return (
-                  <div
-                    key={item.status}
-                    className="space-y-1.5 rounded-lg border border-border/50 p-3"
-                  >
-                    <div className="flex items-center justify-between text-sm">
-                      <span className={`font-medium ${getStatusAccentClass(item.status)}`}>{info.label}</span>
-                      <span className="text-muted-foreground">{item.count} ({pct}%)</span>
+                  <div key={status} data-reveal className="dash-pop group space-y-2 py-3 first:pt-1 last:pb-0">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className={`size-2 rounded-full transition-transform duration-300 group-hover:scale-150 ${getStatusFillClass(status)}`} />
+                        <span className="text-sm text-foreground">{STATUS_INFO[status].label}</span>
+                      </div>
+                      <span className="text-sm">
+                        <AnimatedNumber value={count} delay={delay} format={fmtInt} className="text-lg font-normal" />
+                        <AnimatedNumber value={pct} delay={delay} format={fmtPct} className="ml-1 text-xs text-muted-foreground" />
+                      </span>
                     </div>
-                    <div className="h-2 rounded-full bg-muted overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${pct}%`, background: info.color }}
-                      />
-                    </div>
+                    <GrowBar
+                      pct={pct}
+                      delay={delay}
+                      trackClassName="h-1.5 transition-[height] duration-300 group-hover:h-2"
+                      className={getStatusFillClass(status)}
+                    />
                   </div>
                 );
               })
             ) : (
-              <p className="text-sm text-muted-foreground text-center py-8">Nenhum agendamento</p>
+              <p data-reveal className="dash-pop py-10 text-center text-sm text-muted-foreground">Nenhum agendamento</p>
             )}
-          </CardContent>
+          </div>
         </Card>
+        </div>
       </div>
 
-      {/* Próximos eventos */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-base font-semibold">Próximos eventos</CardTitle>
-              <CardDescription>Agendamentos nos próximos 60 dias</CardDescription>
-            </div>
-            <button
-              onClick={() => navigate("/agendamentos")}
-              className="text-xs text-primary hover:underline font-medium"
-            >
-              Ver todos
-            </button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {stats?.proximosEventos && stats.proximosEventos.length > 0 ? (
-            <div className="space-y-3">
-              {stats.proximosEventos.map((ev: any) => (
-                <div
-                  key={ev.id}
-                  onClick={() => navigate(`/agendamentos/${ev.id}`)}
-                  className="flex items-center gap-4 p-3 rounded-xl border border-border/50 hover:border-primary/30 transition-all cursor-pointer group hover:shadow-sm"
-                >
-                  <div className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center shrink-0 border ${getStatusAccentClass(ev.status)}`}>
-                    <span className="text-[10px] font-medium uppercase">
-                      {formatDateSafe(ev.dataEvento, "MMM")}
-                    </span>
-                    <span className="text-lg font-bold leading-none">
-                      {formatDateSafe(ev.dataEvento, "dd")}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className={`font-semibold text-sm truncate ${getStatusAccentClass(ev.status)}`}>
-                      {ev.descricao}
-                    </p>
-                    <div className="flex items-center gap-3 mt-1">
-                      <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {ev.horario?.slice(0, 5)}
-                      </span>
-                      <span className="text-xs text-muted-foreground flex items-center gap-1 truncate">
-                        <MapPin className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{ev.enderecoCerimonia}</span>
-                      </span>
-                    </div>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={`h-8 shrink-0 ${getRepertorioButtonClass(ev.repertorioStatus)}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      navigate(`/agendamentos/${ev.id}/repertorio`);
-                    }}
-                  >
-                    <ListMusic className="w-3.5 h-3.5 sm:mr-1.5" />
-                    <span className="hidden sm:inline">Repertório</span>
-                  </Button>
-                  <StatusBadge status={ev.status} />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-10">
-              <Zap className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground">Nenhum evento nos próximos 60 dias</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* Gráfico anual em largura total */}
+      <div data-reveal className="dash-in" style={enterStyle(560)}>
+        <AgendamentosAnoChart />
+      </div>
     </div>
   );
 }

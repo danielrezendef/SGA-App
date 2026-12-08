@@ -8,6 +8,7 @@ import {
   View,
 } from "@react-pdf/renderer";
 import { resolveDocumentLogo } from "@/lib/documentLogo";
+import { PDF_COLORS, pdfBackgroundStyle, pdfStatusColors } from "@/lib/pdfTheme";
 
 export type AgendaAppointment = {
   id: number;
@@ -20,11 +21,10 @@ export type AgendaAppointment = {
 };
 
 const COLORS = {
-  text: "#222222",
-  secondary: "#6E6A62",
-  gold: "#A88242",
-  goldDark: "#7A5A27",
-  line: "#D9CBAE",
+  text: PDF_COLORS.text,
+  secondary: PDF_COLORS.secondary,
+  goldDark: PDF_COLORS.accentDeep,
+  line: PDF_COLORS.border,
 } as const;
 
 const A4_PAGE_HEIGHT = 841.89;
@@ -42,7 +42,7 @@ const styles = StyleSheet.create({
     fontFamily: "Helvetica",
     fontSize: 8,
     color: COLORS.text,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: PDF_COLORS.background,
   },
   continuationPage: {
     paddingTop: 18,
@@ -62,22 +62,54 @@ const styles = StyleSheet.create({
   },
   title: {
     width: "100%",
-    paddingTop: 4,
+    paddingTop: 6,
     textAlign: "center",
-    fontSize: 21,
+    fontSize: 19,
     fontWeight: "bold",
-    color: COLORS.text,
-  },
-  dayHeading: {
-    paddingBottom: 4,
-    borderBottomWidth: 0.6,
-    borderBottomColor: COLORS.line,
-  },
-  dayLabel: {
-    fontSize: 8,
-    fontWeight: "bold",
+    letterSpacing: 3,
     color: COLORS.goldDark,
   },
+  dayCard: {
+    flexDirection: "row",
+    marginBottom: 8,
+    paddingTop: 2,
+    paddingHorizontal: 12,
+    paddingBottom: 2,
+    borderRadius: 10,
+    borderWidth: 0.7,
+    borderColor: PDF_COLORS.border,
+    backgroundColor: PDF_COLORS.card,
+  },
+  // Coluna da data, à esquerda dos horários do dia.
+  dayDate: {
+    width: 62,
+    marginRight: 12,
+    paddingTop: 9,
+    paddingRight: 10,
+    borderRightWidth: 0.6,
+    borderRightColor: COLORS.line,
+    alignItems: "center",
+  },
+  dayNumber: {
+    fontSize: 20,
+    fontWeight: "bold",
+    lineHeight: 1,
+    color: COLORS.goldDark,
+  },
+  dayMonth: {
+    marginTop: 3,
+    fontSize: 7.5,
+    fontWeight: "bold",
+    letterSpacing: 1,
+    color: COLORS.goldDark,
+  },
+  dayWeekday: {
+    marginTop: 2,
+    fontSize: 6.8,
+    letterSpacing: 0.8,
+    color: COLORS.secondary,
+  },
+  dayEvents: { flex: 1, minWidth: 0 },
   event: {
     flexDirection: "row",
     paddingTop: 8,
@@ -118,7 +150,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     paddingHorizontal: 6,
     paddingVertical: 3,
-    borderRadius: 8,
+    borderRadius: 9,
   },
   statusText: { fontSize: 6.8, fontWeight: "bold" },
   empty: {
@@ -148,7 +180,7 @@ const styles = StyleSheet.create({
     fontFamily: "Helvetica",
     fontSize: 8,
     color: COLORS.text,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: PDF_COLORS.background,
   },
 });
 
@@ -179,6 +211,23 @@ export function formatAgendaDate(value: string | Date) {
   return `${part("day")} ${month} ${part("year")} · ${part("weekday").replace(/-feira$/i, "")}`.toUpperCase();
 }
 
+/** Partes da data para a coluna do dia: "10", "DEZ 2026", "QUINTA". */
+function agendaDateParts(value: string | Date) {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).formatToParts(localDate(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find(item => item.type === type)?.value ?? "";
+  return {
+    day: part("day"),
+    monthYear: `${part("month").replace(/[.]$/, "")} ${part("year")}`.toUpperCase(),
+    weekday: part("weekday").replace(/-feira$/i, "").toUpperCase(),
+  };
+}
+
 function displayStatus(status: string) {
   const labels: Record<string, string> = {
     orcamento: "ORÇAMENTO",
@@ -192,19 +241,7 @@ function displayStatus(status: string) {
 }
 
 function statusStyle(status: string) {
-  switch (status) {
-    // RGB equivalents of the shared .status-* palette in index.css.
-    case "orcamento":
-      return { backgroundColor: "#B9EFFF", color: "#00556A", borderColor: "#6CCDEA" };
-    case "confirmado":
-      return { backgroundColor: "#CDF0CD", color: "#005A22", borderColor: "#7BC27E" };
-    case "concluido":
-      return { backgroundColor: "#EEE6E4", color: "#372A28", borderColor: "#CAB9B6" };
-    case "cancelado":
-      return { backgroundColor: "#FCE9E8", color: "#963C36", borderColor: "#F0BEBB" };
-    default:
-      return { backgroundColor: "#F6EEDC", color: COLORS.goldDark, borderColor: "#E3CF9E" };
-  }
+  return pdfStatusColors(status);
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
@@ -252,15 +289,20 @@ function AgendaEvent({ appointment }: { appointment: AgendaAppointment }) {
 function AgendaDay({ appointments }: { appointments: AgendaAppointment[] }) {
   const [first, ...remaining] = appointments;
   if (!first) return null;
+  const date = agendaDateParts(first.dataEvento);
   return (
-    <View>
-      <View style={styles.dayHeading}>
-        <Text style={styles.dayLabel}>{formatAgendaDate(first.dataEvento)}</Text>
+    <View style={styles.dayCard}>
+      <View style={styles.dayDate}>
+        <Text style={styles.dayNumber}>{date.day}</Text>
+        <Text style={styles.dayMonth}>{date.monthYear}</Text>
+        <Text style={styles.dayWeekday}>{date.weekday}</Text>
       </View>
-      <AgendaEvent appointment={first} />
-      {remaining.map(appointment => (
-        <AgendaEvent key={appointment.id} appointment={appointment} />
-      ))}
+      <View style={styles.dayEvents}>
+        <AgendaEvent appointment={first} />
+        {remaining.map(appointment => (
+          <AgendaEvent key={appointment.id} appointment={appointment} />
+        ))}
+      </View>
     </View>
   );
 }
@@ -303,6 +345,7 @@ function findGroupsContainer(node: LayoutNode, count: number): LayoutNode | unde
 export async function preparePDFAgenda(props: {
   appointments: AgendaAppointment[];
   logo?: string | null;
+  background?: string | null;
   generatedAt?: Date;
 }) {
   const groups = groupAppointments(props.appointments);
@@ -348,11 +391,13 @@ function formatGeneratedAt(value: Date) {
 export function PDFAgenda({
   appointments,
   logo,
+  background,
   generatedAt = new Date(),
   sheets,
 }: {
   appointments: AgendaAppointment[];
   logo?: string | null;
+  background?: string | null;
   generatedAt?: Date;
   sheets?: number[][];
 }) {
@@ -372,6 +417,7 @@ export function PDFAgenda({
         }}
         wrap
       >
+        {background && <Image src={background} style={pdfBackgroundStyle} fixed />}
         {pageIndex === 0 && (
           <View style={styles.header}>
             <Image style={styles.logo} src={resolveDocumentLogo(logo)} />

@@ -4,6 +4,7 @@ import { useAppAuth } from "@/contexts/AuthContext";
 import { useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import PageHeader, { SectionLabel } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Users, Shield, UserX, ArrowLeft } from "lucide-react";
+import { Users, Shield, UserX, ArrowLeft, BadgeCheck } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
@@ -33,6 +34,14 @@ export default function Usuarios() {
   const updateRoleMutation = trpc.users.updateRole.useMutation({
     onSuccess: () => {
       toast.success("Perfil atualizado com sucesso");
+      utils.users.list.invalidate();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  const isencaoMutation = trpc.assinatura.definirIsencao.useMutation({
+    onSuccess: () => {
+      toast.success("Assinatura atualizada");
       utils.users.list.invalidate();
     },
     onError: (err) => toast.error(err.message),
@@ -54,27 +63,28 @@ export default function Usuarios() {
 
   return (
     <div className="space-y-5 page-enter">
-      <div className="flex items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Usuários</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">Gerencie os usuários do sistema</p>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Administração"
+        title="Usuários"
+        description="Gerencie os usuários do sistema"
+      />
 
-      <Card className="border-border/50">
+      <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Users className="w-4 h-4 text-primary" />
+          <SectionLabel className="flex items-center gap-2">
+            <Users className="w-3.5 h-3.5 text-terracotta-deep" /> Equipe
+          </SectionLabel>
+          <CardTitle className="font-display text-xl font-semibold">
             Usuários cadastrados
           </CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="space-y-3">
-              {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-16" />)}
+              {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-[1.25rem]" />)}
             </div>
           ) : (
-            <div className="divide-y divide-border/30">
+            <div className="divide-y divide-border/60">
               {users?.map((u) => {
                 const initials = u.name
                   ? u.name.split(" ").map(n => n[0]).slice(0, 2).join("").toUpperCase()
@@ -83,19 +93,19 @@ export default function Usuarios() {
 
                 return (
                   <div key={u.id} className="flex items-center gap-4 py-4 first:pt-0 last:pb-0">
-                    <Avatar className="h-10 w-10 border border-primary/15">
-                      <AvatarFallback className="text-sm font-semibold bg-primary/10 text-primary">
+                    <Avatar className="h-11 w-11 ring-2 ring-card shadow-sm">
+                      <AvatarFallback className="text-sm font-medium bg-terracotta-mist text-terracotta-deep dark:bg-terracotta/25 dark:text-sand">
                         {initials}
                       </AvatarFallback>
                     </Avatar>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-semibold text-sm">{u.name || "Sem nome"}</p>
+                        <p className="font-medium text-[0.95rem]">{u.name || "Sem nome"}</p>
                         <Badge
                           variant="outline"
                           className={u.role === "admin"
-                            ? "text-primary border-primary/30 bg-primary/5 text-xs"
-                            : "text-muted-foreground text-xs"}
+                            ? "text-terracotta-deep border-terracotta/30 bg-terracotta-mist/60 text-[10px] uppercase tracking-wider"
+                            : "text-muted-foreground text-[10px] uppercase tracking-wider"}
                         >
                           {u.role === "admin" ? "Admin" : "Usuário"}
                         </Badge>
@@ -106,10 +116,27 @@ export default function Usuarios() {
                       <p className="text-xs text-muted-foreground mt-0.5">{u.email || "Sem e-mail"}</p>
                       <p className="text-xs text-muted-foreground/60 mt-0.5">
                         Cadastrado em {format(new Date(u.createdAt), "dd/MM/yyyy", { locale: ptBR })}
+                        {" · "}
+                        <SituacaoAssinatura u={u} />
                       </p>
                     </div>
                     {!isSelf && (
                       <div className="flex items-center gap-2">
+                        {u.role !== "admin" && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs"
+                            onClick={() => isencaoMutation.mutate({
+                              userId: u.id,
+                              isento: u.assinaturaStatus !== "isenta",
+                            })}
+                            disabled={isencaoMutation.isPending}
+                          >
+                            <BadgeCheck className="w-3.5 h-3.5 mr-1.5" />
+                            {u.assinaturaStatus === "isenta" ? "Voltar a cobrar" : "Isentar"}
+                          </Button>
+                        )}
                         <Button
                           variant="outline"
                           size="sm"
@@ -162,4 +189,20 @@ export default function Usuarios() {
       </AlertDialog>
     </div>
   );
+}
+
+/** Situação da assinatura em texto curto, para a lista de usuários. */
+function SituacaoAssinatura({ u }: {
+  u: { role: string; assinaturaStatus: string; assinaturaPlano: string | null; testeAte: string | Date | null; pagoAte: string | Date | null };
+}) {
+  if (u.role === "admin") return <span>Admin (não paga)</span>;
+  if (u.assinaturaStatus === "isenta") return <span>Isento</span>;
+  const agora = new Date();
+  const fmt = (d: string | Date) => format(new Date(d), "dd/MM/yyyy", { locale: ptBR });
+  if (u.pagoAte && new Date(u.pagoAte) > agora) {
+    return <span>Plano {u.assinaturaPlano ?? "mensal"}, pago até {fmt(u.pagoAte)}{u.assinaturaStatus === "cancelada" ? " · cancelada" : ""}</span>;
+  }
+  if (u.testeAte && new Date(u.testeAte) > agora) return <span>Teste até {fmt(u.testeAte)}</span>;
+  if (!u.testeAte && !u.pagoAte) return <span>Teste ainda não iniciado</span>;
+  return <span className="text-destructive">Vencido{u.pagoAte ? ` em ${fmt(u.pagoAte)}` : ""}</span>;
 }

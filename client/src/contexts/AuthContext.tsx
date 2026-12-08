@@ -34,11 +34,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const [sessionUser, setSessionUser] = useState<AuthUser | null>(null);
+  // Ajuste local feito via setUser (login, atualização otimista do perfil).
+  // `undefined` significa "usar o dado do servidor". O usuário é derivado no
+  // mesmo render em que a query termina, evitando um render com loading=false
+  // e usuário ainda nulo (que redirecionava rotas protegidas para /login).
+  const [override, setOverride] = useState<AuthUser | null | undefined>(undefined);
 
   useEffect(() => {
-    setSessionUser((user as AuthUser | null) ?? null);
+    // Um novo valor do servidor volta a ser a fonte da verdade.
+    setOverride(undefined);
   }, [user]);
+
+  const sessionUser: AuthUser | null =
+    override !== undefined ? override : ((user as AuthUser | null) ?? null);
+  const setSessionUser = (next: AuthUser | null) => setOverride(next);
 
   const value: AuthContextType = {
     user: sessionUser,

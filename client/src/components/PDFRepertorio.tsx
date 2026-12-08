@@ -9,6 +9,7 @@ import {
   View,
 } from "@react-pdf/renderer";
 import { resolveDocumentLogo } from "@/lib/documentLogo";
+import { PDF_COLORS as C, pdfBackgroundStyle } from "@/lib/pdfTheme";
 
 const A4_PAGE_SIZE = {
   width: 595.28,
@@ -24,8 +25,8 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     paddingLeft: 34,
     fontFamily: "Helvetica",
-    backgroundColor: "#fbf7ef",
-    color: "#2b2018",
+    backgroundColor: C.background,
+    color: C.text,
     fontSize: 9,
   },
   headerRow: {
@@ -34,8 +35,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: "#d9b97c",
+    borderBottomWidth: 0.8,
+    borderBottomColor: C.sand,
     paddingBottom: 6,
     marginBottom: 10,
   },
@@ -53,16 +54,20 @@ const styles = StyleSheet.create({
   },
   title: {
     fontWeight: "bold",
-    color: "#8f6728",
+    color: C.accentDeep,
     textAlign: "center",
   },
   columns: { flexDirection: "row", gap: 16 },
   column: { width: (A4_PAGE_SIZE.width - 68 - 16) / 2 },
   moment: {
-    marginBottom: 6,
-    paddingBottom: 5,
-    borderBottomWidth: 0.5,
-    borderBottomColor: "#d9b97c",
+    marginBottom: 7,
+    paddingTop: 7,
+    paddingHorizontal: 8,
+    paddingBottom: 6,
+    borderRadius: 9,
+    borderWidth: 0.6,
+    borderColor: C.border,
+    backgroundColor: C.card,
   },
   momentHeading: {
     flexDirection: "row",
@@ -73,8 +78,8 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: "#9a702b",
-    color: "#fbf7ef",
+    backgroundColor: C.accent,
+    color: "#f9f6f2",
     fontSize: 7.5,
     fontWeight: "bold",
     textAlign: "center",
@@ -85,7 +90,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11,
     fontWeight: "bold",
-    color: "#8f6728",
+    color: C.accentDeep,
   },
   music: {
     marginLeft: 23,
@@ -97,18 +102,24 @@ const styles = StyleSheet.create({
   },
   detail: {
     fontSize: 8,
-    color: "#5d4633",
+    color: C.secondary,
     marginTop: 1,
   },
   notes: {
     fontSize: 7.8,
-    color: "#5d4633",
+    color: C.secondary,
     marginTop: 2,
     fontStyle: "italic",
   },
   generalNotes: {
     marginTop: 1,
-    paddingTop: 3,
+    paddingTop: 7,
+    paddingHorizontal: 8,
+    paddingBottom: 7,
+    borderRadius: 9,
+    borderWidth: 0.6,
+    borderColor: C.border,
+    backgroundColor: C.card,
   },
   footer: {
     position: "absolute",
@@ -116,7 +127,7 @@ const styles = StyleSheet.create({
     right: 34,
     bottom: 20,
     textAlign: "center",
-    color: "#8f6728",
+    color: C.secondary,
     fontSize: 7.5,
   },
 });
@@ -133,7 +144,12 @@ function titleFontSize(title: string) {
   return Math.max(7, Math.min(20, 680 / Math.max(title.length, 1)));
 }
 
-type PDFProps = { agendamento: any; repertorio: any; logo?: string | null };
+type PDFProps = {
+  agendamento: any;
+  repertorio: any;
+  logo?: string | null;
+  background?: string | null;
+};
 type Sheet = { columns: number[][]; oversized?: boolean };
 type LayoutNode = {
   box: { height: number; marginBottom?: number; marginTop?: number };
@@ -227,6 +243,7 @@ export function PDFRepertorio({
   repertorio,
   sheets,
   logo,
+  background,
 }: PDFProps & { sheets?: Sheet[] }) {
   const title = `Repertório ${appointmentName(agendamento.descricao ?? "")}`;
   const blocks = blocksFor(repertorio);
@@ -244,6 +261,7 @@ export function PDFRepertorio({
           style={{ ...styles.page, height: A4_PAGE_SIZE.height }}
           wrap
         >
+          {background && <Image src={background} style={pdfBackgroundStyle} fixed />}
           <View style={styles.headerRow} fixed>
             <Image src={resolveDocumentLogo(logo)} style={styles.logo} />
             <View style={styles.headerTitle}>

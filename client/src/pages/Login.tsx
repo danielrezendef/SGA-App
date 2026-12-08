@@ -8,10 +8,11 @@ import { useAppAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Eye, EyeOff, Calendar, Loader2, CheckCircle2, Clock, BarChart3 } from "lucide-react";
-import logoImg from "@/assets/logo-sga-480.webp";
+import { Eye, EyeOff, Calendar, Loader2, CalendarCheck2, FileText, ListMusic, BarChart3 } from "lucide-react";
+import AppLogo from "@/components/AppLogo";
+import officialLogo from "@/assets/logo-sga-app.webp";
+import { LOGIN_PANEL_IMAGE } from "@/lib/appBackground";
 
 // Google SDK types
 interface GoogleAccounts {
@@ -48,234 +49,47 @@ const registerSchema = z.object({
 type LoginForm = z.infer<typeof loginSchema>;
 type RegisterForm = z.infer<typeof registerSchema>;
 
-type Particle = {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  radius: number;
-  phase: number;
-  drift: number;
-  opacity: number;
-};
+const FEATURES = [
+  { icon: Calendar, label: "Agenda e calendário" },
+  { icon: CalendarCheck2, label: "Agendamentos" },
+  { icon: FileText, label: "Contratos e recibos" },
+  { icon: ListMusic, label: "Repertórios" },
+  { icon: BarChart3, label: "Indicadores" },
+];
 
-function InteractiveParticles() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = canvas?.parentElement;
-    if (!canvas || !container) return;
-
-    const context = canvas.getContext("2d");
-    if (!context) return;
-
-    const particles: Particle[] = [];
-    const pointer = { x: 0, y: 0, active: false };
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let width = 0;
-    let height = 0;
-    let frameId = 0;
-
-    const createParticles = () => {
-      const desiredCount = Math.min(78, Math.max(34, Math.floor((width * height) / 13500)));
-
-      while (particles.length < desiredCount) {
-        particles.push({
-          x: Math.random() * width,
-          y: Math.random() * height,
-          vx: (Math.random() - 0.5) * 0.18,
-          vy: (Math.random() - 0.5) * 0.18,
-          radius: Math.random() * 1.6 + 0.8,
-          phase: Math.random() * Math.PI * 2,
-          drift: Math.random() * 0.06 + 0.025,
-          opacity: Math.random() * 0.28 + 0.38,
-        });
-      }
-      particles.length = desiredCount;
-    };
-
-    const resize = () => {
-      const bounds = container.getBoundingClientRect();
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-      width = bounds.width;
-      height = bounds.height;
-      canvas.width = Math.round(width * pixelRatio);
-      canvas.height = Math.round(height * pixelRatio);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-      createParticles();
-    };
-
-    const updatePointer = (event: PointerEvent) => {
-      const bounds = container.getBoundingClientRect();
-      pointer.x = event.clientX - bounds.left;
-      pointer.y = event.clientY - bounds.top;
-      pointer.active = pointer.x >= 0 && pointer.x <= width && pointer.y >= 0 && pointer.y <= height;
-    };
-
-    const clearPointer = () => {
-      pointer.active = false;
-    };
-
-    const draw = (time = 0) => {
-      context.clearRect(0, 0, width, height);
-
-      particles.forEach((particle, index) => {
-        if (!reduceMotion) {
-          if (pointer.active) {
-            const dx = particle.x - pointer.x;
-            const dy = particle.y - pointer.y;
-            const distance = Math.hypot(dx, dy);
-            const interactionRadius = 115;
-
-            if (distance > 0 && distance < interactionRadius) {
-              const force = Math.pow((interactionRadius - distance) / interactionRadius, 2);
-              particle.vx += (dx / distance) * force * 0.016;
-              particle.vy += (dy / distance) * force * 0.016;
-            }
-          }
-
-          particle.vx *= 0.996;
-          particle.vy *= 0.996;
-          particle.x += particle.vx + Math.cos(time * 0.00035 + particle.phase) * particle.drift;
-          particle.y += particle.vy + Math.sin(time * 0.00028 + particle.phase) * particle.drift;
-
-          if (particle.x < -10) particle.x = width + 10;
-          if (particle.x > width + 10) particle.x = -10;
-          if (particle.y < -10) particle.y = height + 10;
-          if (particle.y > height + 10) particle.y = -10;
-        }
-
-        for (let otherIndex = index + 1; otherIndex < particles.length; otherIndex += 1) {
-          const other = particles[otherIndex];
-          const distance = Math.hypot(particle.x - other.x, particle.y - other.y);
-          if (distance < 105) {
-            context.beginPath();
-            context.moveTo(particle.x, particle.y);
-            context.lineTo(other.x, other.y);
-            context.strokeStyle = `rgba(251, 247, 239, ${(1 - distance / 105) * 0.14})`;
-            context.lineWidth = 0.6;
-            context.stroke();
-          }
-        }
-
-        context.beginPath();
-        const pulse = 0.88 + Math.sin(time * 0.0012 + particle.phase) * 0.12;
-        context.arc(particle.x, particle.y, particle.radius * pulse, 0, Math.PI * 2);
-        context.fillStyle = `rgba(251, 247, 239, ${particle.opacity * pulse})`;
-        context.fill();
-      });
-
-      if (!reduceMotion) frameId = window.requestAnimationFrame(draw);
-    };
-
-    const resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(container);
-    container.addEventListener("pointermove", updatePointer);
-    container.addEventListener("pointerleave", clearPointer);
-    resize();
-    draw();
-
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      resizeObserver.disconnect();
-      container.removeEventListener("pointermove", updatePointer);
-      container.removeEventListener("pointerleave", clearPointer);
-    };
-  }, []);
-
-  return <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />;
-}
-
-function ScheduleBackdrop() {
-  const calendarDays = ["", "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
-  const [dateStep, setDateStep] = useState(0);
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const interval = window.setInterval(() => setDateStep(step => (step + 1) % 5), 2800);
-    return () => window.clearInterval(interval);
-  }, []);
-
-  const selectedDay = String(8 + dateStep);
-  const eventDay = 24 + dateStep;
-  const rangeStart = String(8 + dateStep).padStart(2, "0");
-  const rangeEnd = String(12 + dateStep).padStart(2, "0");
-
+/** Painel fotográfico com tipografia no estilo Soft/Day. */
+function EditorialPanel() {
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden text-white" aria-hidden="true">
-      <svg className="absolute inset-0 h-full w-full opacity-20" viewBox="0 0 1440 900" preserveAspectRatio="none">
-        <path
-          d="M-80 690 C 230 490, 390 780, 690 590 S 1110 340, 1520 520"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeDasharray="8 14"
-        />
-        <path
-          d="M-40 220 C 260 400, 440 90, 720 260 S 1110 480, 1490 190"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1"
-          opacity="0.55"
-        />
-      </svg>
-
-      <div className="absolute -left-16 top-[12%] hidden h-64 w-64 rounded-full border border-white/15 bg-white/5 shadow-2xl backdrop-blur-[2px] sm:block">
-        <div className="absolute inset-7 rounded-full border border-dashed border-white/25" />
-        <div className="absolute left-1/2 top-1/2 h-32 w-32 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/20 opacity-65">
-          <span className="absolute left-1/2 top-2 h-2 w-px -translate-x-1/2 bg-white/45" />
-          <span className="absolute bottom-2 left-1/2 h-2 w-px -translate-x-1/2 bg-white/45" />
-          <span className="absolute left-2 top-1/2 h-px w-2 -translate-y-1/2 bg-white/45" />
-          <span className="absolute right-2 top-1/2 h-px w-2 -translate-y-1/2 bg-white/45" />
-          <span className="login-clock-hour absolute bottom-1/2 left-1/2 h-8 w-1 rounded-full bg-white/55" />
-          <span className="login-clock-minute absolute bottom-1/2 left-1/2 h-11 w-0.5 rounded-full bg-white/70" />
-          <span className="login-clock-second absolute bottom-1/2 left-1/2 h-12 w-px rounded-full bg-champagne/90" />
-          <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/80 shadow-lg" />
-        </div>
+    <div
+      className="surface-photo hidden h-full min-h-0 overflow-hidden rounded-[2.25rem] lg:flex lg:flex-col"
+      style={{ backgroundImage: `url("${LOGIN_PANEL_IMAGE}")` }}
+    >
+      <div className="relative flex flex-1 flex-col items-center justify-start px-10 pt-[12vh] text-center xl:px-16">
+        <h2>
+          <img
+            src={officialLogo}
+            alt="SGA App"
+            className="mx-auto block h-28 w-auto max-w-full object-contain mix-blend-multiply xl:h-36"
+          />
+        </h2>
+        <p className="mt-8 max-w-xs text-lg leading-snug text-ink-soft">
+          Organize, agende e confirme cada evento sem perder nenhum detalhe.
+        </p>
       </div>
 
-      <div className="absolute -right-10 bottom-[8%] hidden w-72 rotate-[-7deg] rounded-3xl border border-white/20 bg-white/8 p-5 shadow-2xl backdrop-blur-sm md:block">
-        <div className="mb-4 flex items-center justify-between border-b border-white/15 pb-3">
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] text-white/60">
-            <Calendar className="h-4 w-4" />
-            JULHO
-          </div>
-          <span className="text-[10px] text-white/40">2026</span>
-        </div>
-        <div className="mb-2 grid grid-cols-7 gap-2 text-center text-[8px] font-medium text-white/35">
-          {['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
-        </div>
-        <div className="grid grid-cols-7 gap-2 text-center text-[10px] text-white/55">
-          {calendarDays.map((day, index) => (
-            <span
-              key={`${day}-${index}`}
-              className={`flex aspect-square items-center justify-center rounded-full transition-all duration-700 ${day === selectedDay ? "scale-110 bg-white/25 text-white shadow-lg" : ""}`}
-            >
-              {day}
-            </span>
+      {/* faixa de recursos, como a barra inferior do planner */}
+      <div className="relative m-5 rounded-[1.5rem] bg-paper/92 px-4 py-4 text-ink shadow-[var(--shadow-soft)] backdrop-blur">
+        <div className="grid grid-cols-5 divide-x divide-border">
+          {FEATURES.map(({ icon: Icon, label }) => (
+            <div key={label} className="flex flex-col items-center gap-2 px-1 text-center">
+              <Icon className="size-5 text-ink/80" strokeWidth={1.4} />
+              <span className="text-[0.66rem] leading-tight text-ink-soft">{label}</span>
+            </div>
           ))}
         </div>
-      </div>
-
-      <div className="absolute right-[11%] top-[10%] rotate-6 rounded-2xl border border-white/20 bg-white/10 px-5 py-4 shadow-xl backdrop-blur-sm">
-        <p className="text-[10px] uppercase tracking-[0.22em] text-white/45">Próximo evento</p>
-        <div className="mt-1 flex items-end gap-3">
-          <span key={eventDay} className="login-date-tick text-3xl font-light text-white/70">{eventDay}</span>
-          <span className="pb-1 text-xs text-white/45">18:30</span>
-        </div>
-      </div>
-
-      <div className="absolute bottom-[13%] left-[10%] -rotate-6 rounded-2xl border border-white/15 bg-white/8 px-5 py-3 shadow-xl backdrop-blur-sm">
-        <div className="flex items-center gap-3 text-white/50">
-          <Calendar className="h-5 w-5 stroke-[1.2]" />
-          <div>
-            <p className="text-[9px] uppercase tracking-[0.2em]">Agenda</p>
-            <p key={`${rangeStart}-${rangeEnd}`} className="login-date-tick text-sm font-light">{rangeStart} — {rangeEnd}</p>
-          </div>
-        </div>
+        <p className="mt-4 rounded-full bg-terracotta px-3 py-1.5 text-center text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-ink">
+          Feito para quem quer mais organização e tempo para o que importa
+        </p>
       </div>
     </div>
   );
@@ -388,7 +202,6 @@ export default function Login() {
 
   const loginForm = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
   const registerForm = useForm<RegisterForm>({ resolver: zodResolver(registerSchema) });
-  const glassInputClass = "h-10 border-white/35 bg-white/80 text-espresso placeholder:text-umber/60 shadow-inner transition-all duration-300 focus-visible:border-white/80 focus-visible:ring-white/30";
 
   const onLogin = (data: LoginForm) => loginMutation.mutate(data);
   const onRegister = (data: RegisterForm) => registerMutation.mutate({
@@ -397,21 +210,29 @@ export default function Login() {
     password: data.password,
   });
 
+  const PasswordToggle = () => (
+    <button
+      type="button"
+      onClick={() => setShowPassword(!showPassword)}
+      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+      aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+    >
+      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+    </button>
+  );
+
   const SocialButtons = () => (
-    <div className="mt-4 space-y-2.5">
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-border/50"></div>
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="rounded-full bg-espresso/35 px-3 py-0.5 text-white/70 backdrop-blur-md">Ou continue com</span>
-        </div>
+    <div className="mt-4 space-y-3">
+      <div className="flex items-center gap-3">
+        <div className="h-px flex-1 bg-foreground/12" />
+        <span className="eyebrow text-[0.62rem]">Ou continue com</span>
+        <div className="h-px flex-1 bg-foreground/12" />
       </div>
 
       {/* Google Login */}
       <Button
         variant="outline"
-        className="h-10 w-full border-white/35 bg-white/10 text-white transition-all duration-300 hover:bg-white/20 hover:text-white hover:shadow-md"
+        className="h-10 w-full bg-card"
         onClick={handleGoogleLogin}
         disabled={socialLoading !== null || !GOOGLE_CLIENT_ID}
         type="button"
@@ -434,105 +255,124 @@ export default function Login() {
     </div>
   );
 
+  const fieldClass = "h-10 bg-card";
+  const errorClass = "text-xs text-destructive";
+
   return (
-    <div className="relative flex h-dvh min-h-0 overflow-hidden">
-      {/* Left panel - decorative with sophisticated design */}
-      <div
-        className="hidden"
-        style={{
-          background: "linear-gradient(135deg, #2b2018 0%, #5d4633 52%, #8f6c35 100%)",
-        }}
-      >
-        {/* Content */}
-        <div className="relative z-10 text-center text-white px-12 max-w-md">
-            {/* <div className="flex justify-center -mt-12 mb-6">
-              <img
-                src={logoImg}
-                alt="SGA App Logo"
-                className="h-40 md:h-45 w-auto object-contain drop-shadow-2xl"
-              />
-            </div> */}
-          <p className="text-lg sm:text-xl opacity-90 font-light leading-relaxed mb-12">
-            Organize seus agendamentos com precisão e elegância
+    <div className="app-backdrop relative grid min-h-dvh grid-cols-1 gap-4 p-3 sm:p-4 lg:h-dvh lg:grid-cols-[1.05fr_1fr]">
+      <EditorialPanel />
+
+      {/* Formulário */}
+      <div className="relative flex min-h-0 flex-col items-center justify-center overflow-y-auto px-2 py-2 sm:px-8">
+
+        <div className="surface-soft relative z-10 w-full max-w-[26rem] rounded-[2rem] px-6 py-5 sm:px-8 sm:py-6">
+          <Link href="/" className="mx-auto mb-4 flex w-fit rounded-full lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Página inicial do SGA App">
+            <AppLogo className="h-12" />
+          </Link>
+
+          <h1 className="display-title mt-1 text-[1.8rem] sm:text-[2rem]">
+            {mode === "login" ? "Bem-vindo de volta" : "Crie sua conta"}
+            <span className="accent-dot" />
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {mode === "login"
+              ? "Seus agendamentos, contratos e repertórios em um só lugar."
+              : "Preencha os dados para começar"}
           </p>
 
-          {/* Feature cards */}
-          <div className="space-y-4">
-            {[
-              { icon: Calendar, label: "Agendamentos", desc: "Controle completo de eventos" },
-              { icon: Clock, label: "Cronograma", desc: "Organização em tempo real" },
-              { icon: BarChart3, label: "Dashboard", desc: "Indicadores e análises" },
-              { icon: CheckCircle2, label: "Organização", desc: "Gestão simplificada" },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div      
-                  key={item.label}
-                  className="bg-white/10 rounded-xl p-4 backdrop-blur-md border border-white/20 hover:bg-white/15 transition-all duration-300 hover:border-white/40 transform hover:scale-105"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
-                      <Icon className="w-5 h-5 text-white" />
-                    </div>
-                    <div className="text-left">
-                      <p className="font-semibold text-sm">{item.label}</p>
-                      <p className="text-xs opacity-75 mt-0.5">{item.desc}</p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          {/* Seletor Entrar / Criar conta */}
+          <div className="mt-4 grid grid-cols-2 rounded-full bg-muted/80 p-1 shadow-[inset_0_1px_2px_rgb(36_35_31/0.06)]" role="tablist">
+            {(["login", "register"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={mode === value}
+                onClick={() => setMode(value)}
+                className={`h-9 rounded-full text-[0.72rem] font-semibold uppercase tracking-[0.1em] transition-all ${
+                  mode === value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {value === "login" ? "Entrar" : "Criar conta"}
+              </button>
+            ))}
           </div>
-        </div>
-      </div>
 
-      {/* Right panel - form */}
-      <div
-        className="relative flex h-dvh min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-5"
-        style={{
-          background: "linear-gradient(135deg, #665343 0%, #927657 52%, #c2a675 100%)",
-        }}
-      >
-        <InteractiveParticles />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.20),transparent_42%)]" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-espresso/15" />
-        <ScheduleBackdrop />
-
-        <div className="relative z-10 max-h-full w-full max-w-md">
-          {/* Mobile logo */}
-          <Card className="gap-3 border-white/30 bg-white/15 py-4 text-white shadow-2xl shadow-espresso/30 backdrop-blur-2xl supports-[backdrop-filter]:bg-white/10">
-            <CardHeader className="space-y-0 px-6 text-center">
-              <CardTitle className="flex justify-center">
-                <img
-                  src={logoImg}
-                  alt="SGA App Logo"
-                  className="h-20 w-auto scale-110 object-contain drop-shadow-xl sm:h-24"
-                  width="480"
-                  height="319"
-                  decoding="async"
-                  fetchPriority="high"
-                />
-              </CardTitle>
-              {mode === "register" && (
-                <p className="text-sm text-white/70">Preencha os dados para começar</p>
-              )}
-            </CardHeader>
-            <CardContent>
-              {mode === "login" ? (
-                <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="email">E-mail</Label>
+          <div className="mt-4">
+            {mode === "login" ? (
+              <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="email">E-mail</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="seu@email.com"
+                    className={fieldClass}
+                    {...loginForm.register("email")}
+                  />
+                  {loginForm.formState.errors.email && (
+                    <p className={errorClass}>{loginForm.formState.errors.email.message}</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password">Senha</Label>
+                  <div className="relative">
                     <Input
-                      id="email"
-                      type="email"
-                      placeholder="seu@email.com"
-                      className={glassInputClass}
-                      {...loginForm.register("email")}
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="••••••••"
+                      className={`${fieldClass} pr-10`}
+                      {...loginForm.register("password")}
                     />
-                    {loginForm.formState.errors.email && (
-                      <p className="text-xs text-destructive">{loginForm.formState.errors.email.message}</p>
-                    )}
+                    <PasswordToggle />
                   </div>
+                  {loginForm.formState.errors.password && (
+                    <p className={errorClass}>{loginForm.formState.errors.password.message}</p>
+                  )}
+                </div>
+                <Button
+                  type="submit"
+                  className="mt-1 h-11 w-full text-[0.72rem] uppercase tracking-[0.12em]"
+                  disabled={loginMutation.isPending}
+                >
+                  {loginMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Entrando...
+                    </>
+                  ) : (
+                    "Entrar"
+                  )}
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={registerForm.handleSubmit(onRegister)} className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="name">Nome completo</Label>
+                  <Input
+                    id="name"
+                    placeholder="Seu nome"
+                    className={fieldClass}
+                    {...registerForm.register("name")}
+                  />
+                  {registerForm.formState.errors.name && (
+                    <p className={errorClass}>{registerForm.formState.errors.name.message}</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="email">E-mail</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="seu@email.com"
+                    className={fieldClass}
+                    {...registerForm.register("email")}
+                  />
+                  {registerForm.formState.errors.email && (
+                    <p className={errorClass}>{registerForm.formState.errors.email.message}</p>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="password">Senha</Label>
                     <div className="relative">
@@ -540,91 +380,13 @@ export default function Login() {
                         id="password"
                         type={showPassword ? "text" : "password"}
                         placeholder="••••••••"
-                        className={`${glassInputClass} pr-10`}
-                        {...loginForm.register("password")}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-umber/70 transition-colors hover:text-espresso"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                    {loginForm.formState.errors.password && (
-                      <p className="text-xs text-destructive">{loginForm.formState.errors.password.message}</p>
-                    )}
-                  </div>
-                  <Button
-                    type="submit"
-                    className="mt-1 h-10 w-full transition-all duration-300 hover:shadow-lg hover:shadow-primary/30"
-                    disabled={loginMutation.isPending}
-                  >
-                    {loginMutation.isPending ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Entrando...
-                      </>
-                    ) : (
-                      "Entrar"
-                    )}
-                  </Button>
-                </form>
-              ) : (
-                <form onSubmit={registerForm.handleSubmit(onRegister)} className="space-y-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="name">Nome completo</Label>
-                    <Input
-                      id="name"
-                      placeholder="Seu nome"
-                      className={glassInputClass}
-                      {...registerForm.register("name")}
-                    />
-                    {registerForm.formState.errors.name && (
-                      <p className="text-xs text-destructive">{registerForm.formState.errors.name.message}</p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="email">E-mail</Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      placeholder="seu@email.com"
-                      className={glassInputClass}
-                      {...registerForm.register("email")}
-                    />
-                    {registerForm.formState.errors.email && (
-                      <p className="text-xs text-destructive">{registerForm.formState.errors.email.message}</p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="password">Senha</Label>
-                    <div className="relative">
-                      <Input
-                        id="password"
-                        type={showPassword ? "text" : "password"}
-                        placeholder="••••••••"
-                        className={`${glassInputClass} pr-10`}
+                        className={`${fieldClass} pr-10`}
                         {...registerForm.register("password")}
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-umber/70 transition-colors hover:text-espresso"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
+                      <PasswordToggle />
                     </div>
                     {registerForm.formState.errors.password && (
-                      <p className="text-xs text-destructive">{registerForm.formState.errors.password.message}</p>
+                      <p className={errorClass}>{registerForm.formState.errors.password.message}</p>
                     )}
                   </div>
                   <div className="space-y-2">
@@ -633,65 +395,44 @@ export default function Login() {
                       id="confirmPassword"
                       type={showPassword ? "text" : "password"}
                       placeholder="••••••••"
-                      className={glassInputClass}
+                      className={fieldClass}
                       {...registerForm.register("confirmPassword")}
                     />
                     {registerForm.formState.errors.confirmPassword && (
-                      <p className="text-xs text-destructive">{registerForm.formState.errors.confirmPassword.message}</p>
+                      <p className={errorClass}>{registerForm.formState.errors.confirmPassword.message}</p>
                     )}
                   </div>
-                  <Button
-                    type="submit"
-                    className="mt-1 h-10 w-full transition-all duration-300 hover:shadow-lg hover:shadow-primary/30"
-                    disabled={registerMutation.isPending}
-                  >
-                    {registerMutation.isPending ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Criando...
-                      </>
-                    ) : (
-                      "Criar conta"
-                    )}
-                  </Button>
-                </form>
-              )}
+                </div>
+                <Button
+                  type="submit"
+                  className="mt-1 h-11 w-full text-[0.72rem] uppercase tracking-[0.12em]"
+                  disabled={registerMutation.isPending}
+                >
+                  {registerMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Criando...
+                    </>
+                  ) : (
+                    "Criar conta"
+                  )}
+                </Button>
+              </form>
+            )}
 
-              <SocialButtons />
+            <SocialButtons />
 
-              <div className="mt-4 text-center text-sm text-white/70">
-                {mode === "login" ? (
-                  <>
-                    Não tem conta?{" "}
-                    <button
-                      onClick={() => setMode("register")}
-                      className="font-medium text-champagne transition-colors hover:text-white hover:underline"
-                    >
-                      Criar agora
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    Já tem conta?{" "}
-                    <button
-                      onClick={() => setMode("login")}
-                      className="font-medium text-champagne transition-colors hover:text-white hover:underline"
-                    >
-                      Entrar
-                    </button>
-                  </>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+          </div>
+
           <nav
             aria-label="Links legais"
-            className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-white/65"
+            className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[0.62rem] uppercase tracking-[0.12em] text-muted-foreground"
           >
-            <Link href="/politica-de-privacidade" className="transition-colors hover:text-foreground hover:underline">
+            <Link href="/politica-de-privacidade" className="transition-colors hover:text-foreground">
               Política de Privacidade
             </Link>
-            <Link href="/termos-de-servico" className="transition-colors hover:text-foreground hover:underline">
+            <span aria-hidden="true" className="size-1 rounded-full bg-border" />
+            <Link href="/termos-de-servico" className="transition-colors hover:text-foreground">
               Termos de Serviço
             </Link>
           </nav>

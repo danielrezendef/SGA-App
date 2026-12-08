@@ -11,9 +11,12 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { formatDateSafe } from "@shared/dateUtils";
 import { resolveDocumentLogo } from "@/lib/documentLogo";
+import { PDF_COLORS as C, pdfBackgroundStyle, pdfStatusColors } from "@/lib/pdfTheme";
 
 interface PDFReciboProps {
   logo?: string | null;
+  /** Fundo suave do app (só no recibo; o contrato fica como está). */
+  background?: string | null;
   tipoDocumento: "contrato" | "recibo";
   agendamento: {
     id: number;
@@ -57,7 +60,8 @@ const styles = StyleSheet.create({
   paddingBottom: 40,
   paddingLeft: 40,
   fontFamily: "Helvetica",
-  backgroundColor: "#fbf7ef",
+  backgroundColor: C.background,
+  color: C.text,
 },
 
 logo: {
@@ -79,16 +83,25 @@ logo: {
     color: "#76572f",
   },
   section: {
-    marginBottom: 20,
+    marginBottom: 14,
+    paddingTop: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+    borderRadius: 12,
+    borderWidth: 0.7,
+    borderColor: C.border,
+    backgroundColor: C.card,
   },
   sectionTitle: {
-    fontSize: 12,
+    fontSize: 9,
     fontWeight: "bold",
-    color: "#2b2018",
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
+    color: C.accentDeep,
     marginBottom: 10,
-    paddingBottom: 5,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5d1a3",
+    paddingBottom: 6,
+    borderBottomWidth: 0.7,
+    borderBottomColor: C.border,
   },
   row: {
     display: "flex",
@@ -98,12 +111,12 @@ logo: {
   label: {
     fontSize: 10,
     fontWeight: "bold",
-    color: "#76572f",
+    color: C.secondary,
     width: "30%",
   },
   value: {
     fontSize: 10,
-    color: "#2b2018",
+    color: C.text,
     width: "70%",
   },
   twoColumn: {
@@ -115,50 +128,41 @@ logo: {
     flex: 1,
   },
   footer: {
-    marginTop: 30,
-    paddingTop: 20,
-    borderTopWidth: 1,
-    borderTopColor: "#e5d1a3",
+    marginTop: 22,
+    paddingTop: 14,
+    borderTopWidth: 0.7,
+    borderTopColor: C.sand,
     textAlign: "center",
     fontSize: 9,
-    color: "#8f6c35",
+    color: C.secondary,
   },
   statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-    fontSize: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 9,
+    borderWidth: 0.7,
+    fontSize: 9,
     fontWeight: "bold",
-    marginTop: 5,
-  },
-  statusOrcamento: {
-    backgroundColor: "#fef3c7",
-    color: "#92400e",
-  },
-  statusConfirmado: {
-    backgroundColor: "#dcfce7",
-    color: "#166534",
-  },
-  statusConcluido: {
-    backgroundColor: "#d1fae5",
-    color: "#065f46",
   },
   totalSection: {
-    marginTop: 20,
-    paddingTop: 15,
-    borderTopWidth: 2,
-    borderTopColor: "#b9934f",
+    marginTop: 6,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 0.7,
+    borderColor: C.sand,
+    backgroundColor: C.accentMist,
   },
   totalRow: {
     display: "flex",
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 5,
+    alignItems: "center",
   },
   totalValue: {
     fontSize: 14,
     fontWeight: "bold",
-    color: "#8f6c35",
+    color: C.accentDeep,
   },
 
   // CONTRATO
@@ -271,18 +275,8 @@ logo: {
   },
 });
 
-const getStatusColor = (status: string) => {
-  switch (status) {
-    case "orcamento":
-      return styles.statusOrcamento;
-    case "confirmado":
-      return styles.statusConfirmado;
-    case "concluido":
-      return styles.statusConcluido;
-    default:
-      return {};
-  }
-};
+// Mesmas cores das etiquetas de status da tela.
+const getStatusColor = (status: string) => pdfStatusColors(status);
 
 const getStatusLabel = (status: string) => {
   const labels: Record<string, string> = {
@@ -303,6 +297,7 @@ const formatCurrency = (value: number) => {
 export const PDFRecibo: React.FC<PDFReciboProps> = ({
   tipoDocumento,
   logo,
+  background,
   agendamento,
   cobranca,
   nomeEmpresa,
@@ -317,6 +312,7 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
         <>
           {/* RECIBO */}
           <Page size="A4" style={styles.page}>
+        {background && <Image src={background} style={pdfBackgroundStyle} fixed />}
         <View style={styles.header}>
           <Image style={styles.logo} src={resolveDocumentLogo(logo)} />
         </View>
@@ -397,7 +393,7 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
 
         <View style={styles.totalSection}>
           <View style={styles.totalRow}>
-            <Text style={{ fontSize: 12, fontWeight: "bold" }}>TOTAL A PAGAR:</Text>
+            <Text style={{ fontSize: 10, fontWeight: "bold", letterSpacing: 1.4, color: C.accentDeep }}>TOTAL A PAGAR</Text>
             <Text style={styles.totalValue}>{formatCurrency(cobranca.valor)}</Text>
           </View>
         </View>

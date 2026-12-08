@@ -5,7 +5,7 @@
   },
   "deploy": {
     "preDeployCommand": ["pnpm db:push"],
-    "startCommand": "pnpm start",
+    "startCommand": "NODE_ENV=production node --max-old-space-size=256 dist/index.js",
     "restartPolicyType": "on_failure",
     "restartPolicyMaxRetries": 5
   }

@@ -2,9 +2,10 @@ import { useAppAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import SettingsSection from "@/components/SettingsSection";
 import DocumentLogoSettings from "@/components/DocumentLogoSettings";
-import WeddingLayout from "@/components/WeddingLayout";
+import AppBackgroundSettings from "@/components/AppBackgroundSettings";
+import PageHeader from "@/components/PageHeader";
 import { trpc } from "@/lib/trpc";
 import { Loader2, Upload, Mail, User, Lock, FileText, CalendarDays, CheckCircle2, AlertCircle, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -235,70 +236,194 @@ export default function Perfil() {
 
   if (!user) {
     return (
-      <WeddingLayout>
-        <div className="container max-w-2xl py-8">
-          <p className="text-muted-foreground">Carregando...</p>
-        </div>
-      </WeddingLayout>
+      <div className="mx-auto max-w-3xl py-8">
+        <p className="text-muted-foreground">Carregando...</p>
+      </div>
     );
   }
 
   return (
-    <WeddingLayout>
-      <div className="container max-w-2xl py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-foreground mb-2">Meu Perfil</h1>
-          <p className="text-muted-foreground">Visualize e edite suas informações pessoais</p>
-        </div>
+    <>
+      <div className="mx-auto max-w-3xl space-y-0 page-enter">
+        <PageHeader
+          className="mb-8"
+          eyebrow="Conta"
+          title="Meu Perfil"
+          description="Visualize e edite suas informações pessoais"
+        />
 
-        <DocumentLogoSettings />
-
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileText className="w-5 h-5" />
-              Configuração de contrato
-            </CardTitle>
-            <CardDescription>
-              Controle como o sistema avança o fluxo após confirmar o orçamento.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <Label htmlFor="gerar-contrato-automaticamente">Emitir contrato automaticamente ao confirmar orçamento</Label>
-                <p className="text-sm text-muted-foreground">
-                  Quando ativado, o sistema cria o contrato automaticamente após o preenchimento dos dados de cobrança.
-                </p>
+        <SettingsSection icon={Upload} title="Foto de Perfil" description="Atualize sua foto de perfil (máximo 5MB)" contentClassName="space-y-4">
+            <div className="flex items-center gap-4">
+              {user.profilePhoto ? (
+                <img
+                  src={user.profilePhoto}
+                  alt="Foto de perfil"
+                  className="w-20 h-20 rounded-full object-cover ring-4 ring-terracotta-mist shadow-sm"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-full bg-terracotta-mist flex items-center justify-center">
+                  <User className="w-9 h-9 text-terracotta-deep" strokeWidth={1.4} />
+                </div>
+              )}
+              <div className="flex-1">
+                <label htmlFor="photo-upload" className="cursor-pointer">
+                  <Input
+                    id="photo-upload"
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    disabled={isUploadingPhoto}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isUploadingPhoto}
+                    onClick={() => document.getElementById("photo-upload")?.click()}
+                    className="w-full"
+                  >
+                    {isUploadingPhoto ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Enviando...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4 mr-2" />
+                        Selecionar Foto
+                      </>
+                    )}
+                  </Button>
+                </label>
               </div>
-              <Switch
-                id="gerar-contrato-automaticamente"
-                checked={gerarContratoAutomaticamente}
-                onCheckedChange={handleToggleContratoAutomatico}
-                disabled={updateContratoAutomaticoMutation.isPending}
+            </div>
+        </SettingsSection>
+
+        <SettingsSection icon={User} title="Informações Pessoais" description="Atualize seus dados pessoais" contentClassName="space-y-4">
+            <div>
+              <Label htmlFor="name">Nome</Label>
+              <Input
+                id="name"
+                name="name"
+                value={formData.name}
+                onChange={handleInputChange}
+                disabled={!isEditing}
+                className="mt-1"
               />
             </div>
-          </CardContent>
-        </Card>
 
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CalendarDays className="w-5 h-5" />
-              Google Agenda
-            </CardTitle>
-            <CardDescription>
-              Adicione automaticamente à sua agenda os eventos confirmados pelo pagamento.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+            <div>
+              <Label htmlFor="email" className="flex items-center gap-2">
+                <Mail className="w-4 h-4" />
+                E-mail
+              </Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                value={formData.email}
+                onChange={handleInputChange}
+                disabled={!isEditing}
+                className="mt-1"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-4">
+              {!isEditing ? (
+                <Button
+                  onClick={() => setIsEditing(true)}
+                 
+                >
+                  Editar Perfil
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    onClick={handleSaveProfile}
+                    disabled={updateProfileMutation.isPending}
+                   
+                  >
+                    {updateProfileMutation.isPending ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Salvando...
+                      </>
+                    ) : (
+                      "Salvar Alterações"
+                    )}
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setIsEditing(false);
+                      setFormData({
+                        name: user.name || "",
+                        email: user.email || "",
+                      });
+                    }}
+                    variant="outline"
+                  >
+                    Cancelar
+                  </Button>
+                </>
+              )}
+            </div>
+        </SettingsSection>
+
+        <SettingsSection icon={Lock} title="Alterar Senha" description="Mantenha sua conta segura alterando sua senha regularmente">
+            <form onSubmit={handlePasswordChange} className="space-y-4">
+              <div>
+                <Label htmlFor="newPassword">Nova Senha</Label>
+                <Input
+                  id="newPassword"
+                  name="newPassword"
+                  type="password"
+                  value={passwordData.newPassword}
+                  onChange={handlePasswordInputChange}
+                  required
+                  className="mt-1"
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="confirmPassword">Confirmar Nova Senha</Label>
+                <Input
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  type="password"
+                  value={passwordData.confirmPassword}
+                  onChange={handlePasswordInputChange}
+                  required
+                  className="mt-1"
+                />
+              </div>
+
+              <div className="pt-4">
+                <Button
+                  type="submit"
+                  disabled={changePasswordMutation.isPending}
+                 
+                >
+                  {changePasswordMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Alterando...
+                    </>
+                  ) : (
+                    "Alterar Senha"
+                  )}
+                </Button>
+              </div>
+            </form>
+        </SettingsSection>
+
+        <SettingsSection icon={CalendarDays} title="Google Agenda" description="Adicione automaticamente à sua agenda os eventos confirmados pelo pagamento.">
             {calendarStatus.isLoading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin" /> Verificando conexão...
               </div>
             ) : !calendarStatus.data?.configured ? (
-              <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
-                <AlertCircle className="mt-0.5 w-5 h-5 shrink-0 text-amber-600" />
+              <div className="flex items-start gap-3 rounded-[1.25rem] border border-terracotta/25 bg-terracotta-mist/40 p-4 dark:bg-terracotta/10">
+                <AlertCircle className="mt-0.5 w-5 h-5 shrink-0 text-terracotta-deep" />
                 <div>
                   <p className="text-sm font-medium">Integração ainda não configurada no servidor</p>
                   <p className="mt-1 text-sm text-muted-foreground">
@@ -310,7 +435,7 @@ export default function Perfil() {
               <div className="space-y-4">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-3">
-                    <CheckCircle2 className="mt-0.5 w-5 h-5 text-emerald-600" />
+                    <CheckCircle2 className="mt-0.5 w-5 h-5 text-terracotta-deep" />
                     <div>
                       <p className="text-sm font-medium">Google Agenda conectado</p>
                       <p className="text-sm text-muted-foreground">
@@ -338,8 +463,8 @@ export default function Perfil() {
                     <Loader2 className="w-4 h-4 animate-spin" /> Carregando agendas...
                   </div>
                 ) : calendarList.error ? (
-                  <div className="flex flex-col gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-sm text-amber-700 dark:text-amber-300">
+                  <div className="flex flex-col gap-3 rounded-[1.25rem] border border-terracotta/25 bg-terracotta-mist/40 p-4 dark:bg-terracotta/10 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm text-terracotta-deep">
                       {calendarList.error.message}
                     </p>
                     <Button type="button" variant="outline" onClick={handleConnectGoogleCalendar}>
@@ -388,209 +513,29 @@ export default function Perfil() {
                 </Button>
               </div>
             )}
-          </CardContent>
-        </Card>
+        </SettingsSection>
 
-        {/* Card de Foto de Perfil */}
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Upload className="w-5 h-5" />
-              Foto de Perfil
-            </CardTitle>
-            <CardDescription>
-              Atualize sua foto de perfil (máximo 5MB)
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center gap-4">
-              {user.profilePhoto ? (
-                <img
-                  src={user.profilePhoto}
-                  alt="Foto de perfil"
-                  className="w-20 h-20 rounded-full object-cover border-2 border-champagne"
-                />
-              ) : (
-                <div className="w-20 h-20 rounded-full bg-champagne/40 flex items-center justify-center">
-                  <User className="w-10 h-10 text-gold" />
-                </div>
-              )}
-              <div className="flex-1">
-                <label htmlFor="photo-upload" className="cursor-pointer">
-                  <Input
-                    id="photo-upload"
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoUpload}
-                    disabled={isUploadingPhoto}
-                    className="hidden"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={isUploadingPhoto}
-                    onClick={() => document.getElementById("photo-upload")?.click()}
-                    className="w-full"
-                  >
-                    {isUploadingPhoto ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Enviando...
-                      </>
-                    ) : (
-                      <>
-                        <Upload className="w-4 h-4 mr-2" />
-                        Selecionar Foto
-                      </>
-                    )}
-                  </Button>
-                </label>
+        <SettingsSection icon={FileText} title="Configuração de contrato" description="Controle como o sistema avança o fluxo após confirmar o orçamento.">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="gerar-contrato-automaticamente">Emitir contrato automaticamente ao confirmar orçamento</Label>
+                <p className="text-sm text-muted-foreground">
+                  Quando ativado, o sistema cria o contrato automaticamente após o preenchimento dos dados de cobrança.
+                </p>
               </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Card de Informações Pessoais */}
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <User className="w-5 h-5" />
-              Informações Pessoais
-            </CardTitle>
-            <CardDescription>
-              Atualize seus dados pessoais
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label htmlFor="name">Nome</Label>
-              <Input
-                id="name"
-                name="name"
-                value={formData.name}
-                onChange={handleInputChange}
-                disabled={!isEditing}
-                className="mt-1"
+              <Switch
+                id="gerar-contrato-automaticamente"
+                checked={gerarContratoAutomaticamente}
+                onCheckedChange={handleToggleContratoAutomatico}
+                disabled={updateContratoAutomaticoMutation.isPending}
               />
             </div>
+        </SettingsSection>
 
-            <div>
-              <Label htmlFor="email" className="flex items-center gap-2">
-                <Mail className="w-4 h-4" />
-                E-mail
-              </Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                value={formData.email}
-                onChange={handleInputChange}
-                disabled={!isEditing}
-                className="mt-1"
-              />
-            </div>
+        <DocumentLogoSettings />
 
-            <div className="flex gap-2 pt-4">
-              {!isEditing ? (
-                <Button
-                  onClick={() => setIsEditing(true)}
-                  className="bg-primary hover:bg-gold/90 text-primary-foreground"
-                >
-                  Editar Perfil
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    onClick={handleSaveProfile}
-                    disabled={updateProfileMutation.isPending}
-                    className="bg-primary hover:bg-gold/90 text-primary-foreground"
-                  >
-                    {updateProfileMutation.isPending ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Salvando...
-                      </>
-                    ) : (
-                      "Salvar Alterações"
-                    )}
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      setIsEditing(false);
-                      setFormData({
-                        name: user.name || "",
-                        email: user.email || "",
-                      });
-                    }}
-                    variant="outline"
-                  >
-                    Cancelar
-                  </Button>
-                </>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Card de Alterar Senha */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Lock className="w-5 h-5" />
-              Alterar Senha
-            </CardTitle>
-            <CardDescription>
-              Mantenha sua conta segura alterando sua senha regularmente
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handlePasswordChange} className="space-y-4">
-              <div>
-                <Label htmlFor="newPassword">Nova Senha</Label>
-                <Input
-                  id="newPassword"
-                  name="newPassword"
-                  type="password"
-                  value={passwordData.newPassword}
-                  onChange={handlePasswordInputChange}
-                  required
-                  className="mt-1"
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="confirmPassword">Confirmar Nova Senha</Label>
-                <Input
-                  id="confirmPassword"
-                  name="confirmPassword"
-                  type="password"
-                  value={passwordData.confirmPassword}
-                  onChange={handlePasswordInputChange}
-                  required
-                  className="mt-1"
-                />
-              </div>
-
-              <div className="pt-4">
-                <Button
-                  type="submit"
-                  disabled={changePasswordMutation.isPending}
-                  className="bg-primary hover:bg-gold/90 text-primary-foreground"
-                >
-                  {changePasswordMutation.isPending ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Alterando...
-                    </>
-                  ) : (
-                    "Alterar Senha"
-                  )}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+        <AppBackgroundSettings />
       </div>
-    </WeddingLayout>
+    </>
   );
 }

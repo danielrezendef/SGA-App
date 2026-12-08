@@ -86,7 +86,7 @@ export default function RepertorioCopiarModal(props: Props) {
                 return (
                   <div
                     key={targetId}
-                    className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border bg-card p-4"
+                    className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-[1.25rem] border border-border/70 bg-card p-4 transition-colors hover:bg-linen/60 dark:hover:bg-muted/40"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">

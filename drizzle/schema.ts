@@ -31,6 +31,19 @@ export const users = mysqlTable("users", {
   googleCalendarConnectedAt: timestamp("google_calendar_connected_at"),
   googleCalendarId: varchar("google_calendar_id", { length: 1024 }),
   googleCalendarName: varchar("google_calendar_name", { length: 255 }),
+  // ─── Assinatura (cobrança pelo Mercado Pago) ───
+  assinaturaStatus: mysqlEnum("assinatura_status", ["teste", "ativa", "cancelada", "isenta"])
+    .default("teste")
+    .notNull(),
+  assinaturaPlano: mysqlEnum("assinatura_plano", ["mensal", "trimestral", "semestral", "anual"]),
+  /** Forma da assinatura atual: cartão recorrente ou pagamentos avulsos (Pix/cartão). */
+  assinaturaForma: mysqlEnum("assinatura_forma", ["cartao_recorrente", "avulso"]),
+  /** Fim do teste grátis; nulo até a cobrança ser ligada para este usuário. */
+  testeAte: timestamp("teste_ate"),
+  /** Até quando o acesso está pago (sem contar a carência). */
+  pagoAte: timestamp("pago_ate"),
+  /** Id da assinatura recorrente (preapproval) no Mercado Pago. */
+  mpPreapprovalId: varchar("mp_preapproval_id", { length: 64 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
@@ -178,3 +191,21 @@ export const contratos = mysqlTable("contratos", {
 
 export type Contrato = typeof contratos.$inferSelect;
 export type InsertContrato = typeof contratos.$inferInsert;
+
+// ─── Pagamentos da assinatura (Mercado Pago) ──────────────────────────────────
+// Um registro por pagamento aprovado; o id do Mercado Pago é único, então o
+// mesmo aviso do webhook nunca libera o período duas vezes.
+export const pagamentosAssinatura = mysqlTable("pagamentos_assinatura", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  mpPaymentId: varchar("mp_payment_id", { length: 64 }).notNull().unique(),
+  plano: mysqlEnum("plano", ["mensal", "trimestral", "semestral", "anual"]).notNull(),
+  forma: mysqlEnum("forma", ["cartao_recorrente", "avulso"]).notNull(),
+  metodo: varchar("metodo", { length: 40 }),
+  valor: decimal("valor", { precision: 10, scale: 2 }).notNull(),
+  pagoEm: timestamp("pago_em").notNull(),
+  periodoAte: timestamp("periodo_ate").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type PagamentoAssinatura = typeof pagamentosAssinatura.$inferSelect;

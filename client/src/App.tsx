@@ -1,7 +1,8 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch, Redirect } from "wouter";
+import { useLayoutEffect } from "react";
+import { Route, Switch, Redirect, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider, useAppAuth } from "./contexts/AuthContext";
@@ -19,6 +20,7 @@ import Sugestoes from "./pages/Sugestoes";
 import PoliticaPrivacidade from "./pages/PoliticaPrivacidade";
 import TermosServico from "./pages/TermosServico";
 import Home from "./pages/Home";
+import Assinatura from "./pages/Assinatura";
 
 
 function ProtectedRoute({ component: Component, adminOnly = false }: { component: React.ComponentType; adminOnly?: boolean }) {
@@ -31,6 +33,15 @@ function ProtectedRoute({ component: Component, adminOnly = false }: { component
       <Component />
     </WeddingLayout>
   );
+}
+
+/** Ao trocar de página, a nova página sempre começa no topo. */
+function ScrollToTop() {
+  const [location] = useLocation();
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [location]);
+  return null;
 }
 
 function Router() {
@@ -67,6 +78,9 @@ function Router() {
       <Route path="/usuarios">
         <ProtectedRoute component={Usuarios} adminOnly />
       </Route>
+      <Route path="/assinatura">
+        <ProtectedRoute component={Assinatura} />
+      </Route>
       <Route path="/perfil">
         <ProtectedRoute component={Perfil} />
       </Route>
@@ -84,6 +98,7 @@ function App() {
         <TooltipProvider>
           <AuthProvider>
             <Toaster richColors position="top-right" />
+            <ScrollToTop />
             <Router />
           </AuthProvider>
         </TooltipProvider>

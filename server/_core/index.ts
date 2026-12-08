@@ -9,6 +9,7 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { completePastAgendamentos } from "../db";
 import { registerGoogleCalendarRoutes } from "../googleCalendarRoutes";
+import { registerMercadoPagoWebhook } from "../assinatura/webhook";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -47,6 +48,7 @@ async function startServer() {
   // OAuth callback under /api/oauth/callback
   registerOAuthRoutes(app);
   registerGoogleCalendarRoutes(app);
+  registerMercadoPagoWebhook(app);
   // tRPC API
   app.use(
     "/api/trpc",

@@ -8,13 +8,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import SettingsSection from "@/components/SettingsSection";
 
 export default function DocumentLogoSettings() {
   const { user, setUser } = useAppAuth();
@@ -65,18 +59,7 @@ export default function DocumentLogoSettings() {
   }
 
   return (
-    <Card className="mb-6">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ImageIcon className="w-5 h-5" />
-          Logotipo
-        </CardTitle>
-        <CardDescription>
-          Defina a logotipo que será utilizada nos documentos e PDFs emitidos
-          pelo sistema.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <SettingsSection icon={ImageIcon} title="Logotipo" description="Defina a logotipo que será utilizada nos documentos e PDFs emitidos pelo sistema." contentClassName="space-y-4">
         <div className="flex h-32 items-center justify-center rounded-md border bg-muted/20 p-3">
           {loading && !selected ? (
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -143,7 +126,6 @@ export default function DocumentLogoSettings() {
             </Button>
           )}
         </div>
-      </CardContent>
-    </Card>
+      </SettingsSection>
   );
 }

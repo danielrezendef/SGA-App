@@ -7,6 +7,9 @@ import superjson from "superjson";
 import App from "./App";
 import { getLoginUrl } from "./const";
 import "./index.css";
+import { initBackground } from "./lib/appBackground";
+
+void initBackground();
 
 const queryClient = new QueryClient();
 

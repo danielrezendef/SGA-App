@@ -16,6 +16,7 @@ import {
 import AgendamentoModal from "@/components/AgendamentoModal";
 import { formatDateSafe, toISODateString } from "@shared/dateUtils";
 import StatusBadge, { getStatusAccentClass, getStatusClass, getStatusFillClass } from "@/components/StatusBadge";
+import PageHeader from "@/components/PageHeader";
 
 type ViewType = "month" | "week" | "day";
 
@@ -125,10 +126,19 @@ export default function Calendario() {
     const firstDayIdx = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const todayStr = toISODateString(new Date());
+    const daysInPrevMonth = new Date(year, month, 0).getDate();
     const cells = [];
 
+    // Dias do mês anterior, apenas como referência visual (esmaecidos).
     for (let i = 0; i < firstDayIdx; i++) {
-      cells.push(<div key={`p-${i}`} className="h-24 sm:h-32 bg-muted/5 border border-border/10" />);
+      const d = daysInPrevMonth - firstDayIdx + 1 + i;
+      cells.push(
+        <div key={`p-${i}`} className="h-24 sm:h-32 p-1 sm:p-2 flex flex-col items-center">
+          <span className="flex size-8 items-center justify-center text-[0.85rem] tabular text-muted-foreground/35">
+            {String(d).padStart(2, "0")}
+          </span>
+        </div>
+      );
     }
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -140,25 +150,27 @@ export default function Calendario() {
       cells.push(
         <div
           key={dateStr}
-          className={`h-24 sm:h-32 p-1 sm:p-2 border border-border/40 transition-all hover:bg-accent/30 cursor-pointer flex flex-col overflow-hidden ${
-            isToday ? "bg-primary/5 ring-1 ring-inset ring-primary/20" : "bg-background"
-          }`}
+          className="group h-24 sm:h-32 p-1 sm:p-2 rounded-2xl transition-all duration-200 hover:bg-linen/70 dark:hover:bg-muted/40 cursor-pointer flex flex-col items-center overflow-hidden"
           onClick={() => {
             setCurrentDate(date);
             setView("day");
           }}
         >
-          <span className={`text-xs font-bold mb-1 ${isToday ? "text-primary" : "text-muted-foreground/70"}`}>
-            {d}
+          <span className={`mb-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-[0.85rem] tabular transition-all ${
+            isToday
+              ? "bg-terracotta text-ink font-medium shadow-[0_8px_18px_-8px_var(--sga-terracotta)]"
+              : "text-foreground/80 group-hover:bg-card group-hover:shadow-[var(--shadow-soft)]"
+          }`}>
+            {String(d).padStart(2, "0")}
           </span>
-          <div className="flex-1 space-y-1 overflow-y-auto scrollbar-hide">
+          <div className="w-full flex-1 space-y-1 overflow-y-auto scrollbar-hide">
             {events.map(ev => {
               const pastEvent = isPastEvent(ev.dataEvento, ev.horario);
 
               return (
               <div
                 key={ev.id}
-                className={`text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded truncate font-semibold ${getStatusClass(ev.status)} ${pastEvent ? "opacity-70" : ""}`}
+                className={`text-[9px] sm:text-[10.5px] px-2 py-0.5 rounded-full truncate font-medium ${getStatusClass(ev.status)} ${pastEvent ? "opacity-60" : ""}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   navigate(`/agendamentos/${ev.id}`);
@@ -173,10 +185,22 @@ export default function Calendario() {
       );
     }
 
+    // Completa a última semana com os dias do mês seguinte (esmaecidos).
+    const trailing = (7 - ((firstDayIdx + daysInMonth) % 7)) % 7;
+    for (let i = 0; i < trailing; i++) {
+      cells.push(
+        <div key={`t-${i}`} className="h-24 sm:h-32 p-1 sm:p-2 flex flex-col items-center">
+          <span className="flex size-8 items-center justify-center text-[0.85rem] tabular text-muted-foreground/35">
+            {String(i + 1).padStart(2, "0")}
+          </span>
+        </div>
+      );
+    }
+
     return (
-      <div className="grid grid-cols-7 gap-px bg-border/30 border border-border/30 rounded-xl overflow-hidden shadow-sm">
-        {["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"].map(day => (
-          <div key={day} className="bg-muted/20 py-2 text-center text-[10px] font-black text-muted-foreground/60 tracking-tighter">
+      <div className="grid grid-cols-7 gap-1 sm:gap-2">
+        {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map(day => (
+          <div key={day} className="pb-4 pt-1 text-center text-[0.8rem] sm:text-[0.9rem] font-medium uppercase tracking-[0.16em] text-foreground/75">
             {day}
           </div>
         ))}
@@ -192,7 +216,7 @@ export default function Calendario() {
     const todayStr = toISODateString(new Date());
 
     return (
-      <div className="grid grid-cols-7 gap-4">
+      <div className="grid grid-cols-7 gap-2 sm:gap-4">
         {Array.from({ length: 7 }).map((_, i) => {
           const date = new Date(start);
           date.setDate(start.getDate() + i);
@@ -202,11 +226,11 @@ export default function Calendario() {
 
           return (
             <div key={dateStr} className="space-y-3">
-              <div className={`text-center p-3 rounded-xl border transition-all ${
-                isToday ? "bg-primary text-primary-foreground border-primary shadow-md" : "bg-muted/30 border-border/50"
+              <div className={`text-center px-1 py-3 rounded-[1.25rem] border transition-all ${
+                isToday ? "bg-terracotta text-ink border-terracotta shadow-[0_10px_24px_-12px_var(--sga-terracotta)]" : "bg-linen/60 border-border/60 dark:bg-muted/30"
               }`}>
-                <div className="text-[10px] font-black uppercase opacity-70 tracking-widest">{formatDateSafe(date, "EEE")}</div>
-                <div className="text-xl font-black">{date.getDate()}</div>
+                <div className="text-[0.6rem] font-medium uppercase opacity-75 tracking-[0.12em]">{formatDateSafe(date, "EEE")}</div>
+                <div className="mt-0.5 text-2xl font-normal tabular">{date.getDate()}</div>
               </div>
               <div className="space-y-2">
                 {events.map(ev => {
@@ -215,14 +239,14 @@ export default function Calendario() {
                   return (
                   <div
                     key={ev.id}
-                    className={`p-3 rounded-xl transition-all cursor-pointer group hover:shadow-md ${getStatusClass(ev.status)} ${pastEvent ? "opacity-70 hover:opacity-90" : ""}`}
+                    className={`p-3 rounded-2xl transition-all cursor-pointer group hover:-translate-y-0.5 hover:shadow-[var(--shadow-soft)] ${getStatusClass(ev.status)} ${pastEvent ? "opacity-60 hover:opacity-90" : ""}`}
                     onClick={() => navigate(`/agendamentos/${ev.id}`)}
                   >
-                    <div className="flex items-center gap-1 text-[10px] font-black mb-1 text-inherit">
+                    <div className="flex items-center gap-1 text-[10px] font-medium tabular mb-1 text-inherit">
                       <Clock className="w-3 h-3" />
                       {ev.horario?.slice(0, 5)}
                     </div>
-                    <div className="text-xs font-bold leading-tight line-clamp-2 text-inherit">
+                    <div className="text-xs font-medium leading-tight line-clamp-2 text-inherit">
                       {ev.descricao}
                     </div>
                   </div>
@@ -244,22 +268,22 @@ export default function Calendario() {
     return (
       <div className="max-w-3xl mx-auto space-y-6">
         <div className="text-center space-y-1">
-          <div className="text-xs font-black text-primary uppercase tracking-[0.2em]">
+          <div className="eyebrow text-terracotta-deep">
             {formatDateSafe(currentDate, "EEEE")}
           </div>
-          <div className="text-4xl font-black tracking-tight">
+          <div className="display-title text-5xl">
             {formatDateSafe(currentDate, "dd 'de' MMMM")}
           </div>
         </div>
 
         {events.length === 0 ? (
-          <div className="py-24 text-center border-2 border-dashed rounded-3xl border-border/40 bg-muted/5">
-            <CalendarIcon className="w-16 h-16 text-muted-foreground/10 mx-auto mb-4" />
-            <p className="text-muted-foreground font-bold text-lg">Nenhum compromisso para hoje</p>
+          <div className="py-20 text-center border border-dashed rounded-[1.75rem] border-border bg-linen/50 dark:bg-muted/20">
+            <CalendarIcon className="w-12 h-12 text-sand mx-auto mb-4" strokeWidth={1.2} />
+            <p className="font-display text-xl font-semibold text-foreground">Nenhum compromisso para hoje</p>
             <Button variant="outline" onClick={() => {
               setSelectedDateForCreate(currentDate);
               setShowCreate(true);
-            }} className="mt-4 font-bold rounded-full">
+            }} className="mt-5">
               Agendar agora
             </Button>
           </div>
@@ -271,22 +295,22 @@ export default function Calendario() {
               return (
               <Card
                 key={ev.id}
-                className={`group transition-all cursor-pointer overflow-hidden rounded-2xl border-border/60 ${
+                className={`group gap-0 py-0 transition-all cursor-pointer overflow-hidden rounded-[1.5rem] ${
                   pastEvent
-                    ? "opacity-70 text-muted-foreground hover:opacity-90"
-                    : "hover:shadow-xl"
+                    ? "opacity-65 text-muted-foreground hover:opacity-90"
+                    : "hover:-translate-y-0.5 hover:shadow-[var(--shadow-float)]"
                 }`}
                 onClick={() => navigate(`/agendamentos/${ev.id}`)}
               >
                 <CardContent className="p-0 flex">
-                  <div className={`w-2 transition-opacity ${getStatusFillClass(ev.status)} ${pastEvent ? "opacity-40" : "opacity-70 group-hover:opacity-100"}`} />
+                  <div className={`w-1.5 transition-opacity ${getStatusFillClass(ev.status)} ${pastEvent ? "opacity-40" : "opacity-70 group-hover:opacity-100"}`} />
                   <div className="p-5 flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-center gap-6">
-                      <div className={`text-2xl font-black tabular-nums tracking-tighter ${pastEvent ? "text-foreground/60" : getStatusAccentClass(ev.status)}`}>
+                      <div className={`text-3xl font-normal tabular-nums tracking-tight ${pastEvent ? "text-foreground/60" : getStatusAccentClass(ev.status)}`}>
                         {ev.horario?.slice(0, 5)}
                       </div>
                       <div className="space-y-1">
-                        <div className={`font-black text-lg leading-none ${pastEvent ? "text-muted-foreground" : ""}`}>{ev.descricao}</div>
+                        <div className={`font-medium text-lg leading-tight ${pastEvent ? "text-muted-foreground" : ""}`}>{ev.descricao}</div>
                         <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
                           <MapPin className="w-3 h-3" />
                           {ev.enderecoCerimonia}
@@ -294,7 +318,7 @@ export default function Calendario() {
                       </div>
                     </div>
                     <div className="flex items-center justify-between sm:justify-end gap-4">
-                      <div className={`text-sm font-black ${pastEvent ? "text-muted-foreground" : "text-foreground/80"}`}>
+                      <div className={`text-sm font-medium tabular ${pastEvent ? "text-muted-foreground" : "text-foreground/80"}`}>
                         R$ {Number(ev.valorServico).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                       </div>
                       <StatusBadge status={ev.status} />
@@ -311,72 +335,70 @@ export default function Calendario() {
   };
 
   return (
-    <div className="space-y-8 page-enter max-w-[1400px] mx-auto pb-10">
+    <div className="space-y-6 page-enter pb-10">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-bold">Calendário</h1>
-        </div>
-        
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex bg-muted/40 p-1.5 rounded-2xl border border-border/40 shadow-inner">
+      <PageHeader
+        className="sm:items-center"
+        title={
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="capitalize">
+              {formatDateSafe(currentDate, "MMMM")}{" "}
+              <span className="font-sans font-normal text-muted-foreground">{formatDateSafe(currentDate, "yyyy")}</span>
+            </span>
+            <span className="flex items-center gap-1">
+              <Button variant="ghost" size="icon" onClick={handlePrev} aria-label="Anterior">
+                <ChevronLeft className="w-5 h-5" strokeWidth={1.6} />
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleToday} className="px-4 text-[0.68rem] uppercase tracking-[0.12em]">
+                Hoje
+              </Button>
+              <Button variant="ghost" size="icon" onClick={handleNext} aria-label="Próximo">
+                <ChevronRight className="w-5 h-5" strokeWidth={1.6} />
+              </Button>
+            </span>
+          </span>
+        }
+        actions={<>
+          <div className="flex rounded-full bg-muted/80 p-1 shadow-[inset_0_1px_2px_rgb(36_35_31/0.06)]" role="tablist" aria-label="Visualização">
             {(["month", "week", "day"] as const).map((v) => (
-              <Button
+              <button
                 key={v}
-                variant={view === v ? "default" : "ghost"}
-                size="sm"
-                className={`h-9 px-6 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all ${
-                  view === v ? "shadow-lg" : "hover:bg-primary/5"
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                className={`h-8 rounded-full px-4 text-[0.68rem] font-medium uppercase tracking-[0.12em] transition-all ${
+                  view === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                 }`}
                 onClick={() => setView(v)}
               >
                 {v === "month" ? "Mês" : v === "week" ? "Semana" : "Dia"}
-              </Button>
+              </button>
             ))}
           </div>
-          <Button onClick={() => setShowCreate(true)} className="h-12 px-8 gap-2 font-black rounded-2xl shadow-xl hover:scale-[1.02] active:scale-95 transition-all">
-            <Plus className="w-5 h-5" />
-            <span>NOVO EVENTO</span>
+          <Button onClick={() => setShowCreate(true)} className="gap-2">
+            <Plus className="w-4 h-4" />
+            <span>Novo evento</span>
           </Button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Erro de Carregamento */}
       {error && (
-        <div className="bg-destructive/10 border border-destructive/20 p-4 rounded-2xl flex items-center gap-3 text-destructive">
+        <div className="bg-destructive/8 border border-destructive/20 p-4 rounded-[1.25rem] flex items-center gap-3 text-destructive">
           <AlertCircle className="w-5 h-5" />
-          <div className="flex-1 text-sm font-bold">Erro ao carregar agendamentos: {error.message}</div>
-          <Button variant="outline" size="sm" onClick={() => refetch()} className="h-8 font-black text-[10px] uppercase">Tentar novamente</Button>
+          <div className="flex-1 text-sm font-medium">Erro ao carregar agendamentos: {error.message}</div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>Tentar novamente</Button>
         </div>
       )}
-
-      {/* Toolbar de Navegação */}
-      <div className="flex items-center justify-between bg-card/50 backdrop-blur-sm p-3 rounded-2xl border border-border/40 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" onClick={handlePrev} className="h-10 w-10 rounded-xl border-border/40 hover:bg-primary/5">
-            <ChevronLeft className="w-5 h-5" />
-          </Button>
-          <Button variant="outline" size="sm" onClick={handleToday} className="h-10 px-6 font-black text-[10px] uppercase tracking-widest rounded-xl border-border/40 hover:bg-primary/5">
-            Hoje
-          </Button>
-          <Button variant="outline" size="icon" onClick={handleNext} className="h-10 w-10 rounded-xl border-border/40 hover:bg-primary/5">
-            <ChevronRight className="w-5 h-5" />
-          </Button>
-        </div>
-        <div className="text-sm font-black text-foreground/70 tracking-widest px-4 uppercase">
-          {formatDateSafe(currentDate, "MMMM yyyy")}
-        </div>
-      </div>
 
       {/* Área Principal */}
       <div className="min-h-[650px]">
         {isLoading ? (
           <div className="space-y-6">
-            <Skeleton className="h-14 w-full rounded-2xl" />
-            <Skeleton className="h-[600px] w-full rounded-3xl" />
+            <Skeleton className="h-[640px] w-full rounded-[2rem]" />
           </div>
         ) : (
-          <div className="bg-card rounded-3xl border border-border/40 shadow-2xl p-4 sm:p-8 animate-in fade-in zoom-in-95 duration-500">
+          <div className="surface-soft rounded-[2rem] p-3 sm:p-7 animate-in fade-in zoom-in-[0.98] duration-500">
             {view === "month" && renderMonthView()}
             {view === "week" && renderWeekView()}
             {view === "day" && renderDayView()}

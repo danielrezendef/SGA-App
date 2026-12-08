@@ -3,6 +3,7 @@ import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
+import PageHeader, { SectionLabel } from "@/components/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -285,31 +286,28 @@ export default function Contratos() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold">Contratos</h1>
-            {(isLoading || isFetching) && (
-              <Loader2 className="size-4 animate-spin text-primary" />
-            )}
-          </div>
-          <p className="text-muted-foreground mt-2">
-            Cadastre diferentes dados e escolha quais serão usados como padrão
-            nos contratos.
-          </p>
-        </div>
-        <Button
-          onClick={startCreate}
-          disabled={!canUseContracts || mode === "create"}
-        >
-          <Plus className="size-4" /> Novos dados
-        </Button>
-      </div>
+      <PageHeader
+        title={<span className="inline-flex items-center gap-3">
+          Contratos
+          {(isLoading || isFetching) && (
+            <Loader2 className="size-5 animate-spin text-terracotta-deep" />
+          )}
+        </span>}
+        actions={
+          <Button
+            onClick={startCreate}
+            disabled={!canUseContracts || mode === "create"}
+          >
+            <Plus className="size-4" /> Novos dados
+          </Button>
+        }
+      />
 
-      <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="h-fit">
           <CardHeader>
-            <CardTitle className="text-base">Dados cadastrados</CardTitle>
+            <SectionLabel>Cadastros</SectionLabel>
+            <CardTitle className="font-display text-xl font-semibold">Dados cadastrados</CardTitle>
             <CardDescription>
               {contratos.length}{" "}
               {contratos.length === 1 ? "cadastro" : "cadastros"}
@@ -330,14 +328,14 @@ export default function Contratos() {
                   key={contrato.id}
                   type="button"
                   onClick={() => selectContrato(contrato.id)}
-                  className={`w-full rounded-lg border p-3 text-left transition-colors hover:bg-accent ${selectedId === contrato.id && mode !== "create" ? "border-primary bg-accent" : ""}`}
+                  className={`w-full rounded-[1.25rem] border p-4 text-left transition-all hover:bg-linen dark:hover:bg-muted/50 ${selectedId === contrato.id && mode !== "create" ? "border-terracotta/50 bg-terracotta-mist/60 shadow-[var(--shadow-soft)] dark:bg-terracotta/15" : "border-border/70"}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-medium leading-tight">
                       {contrato.nomeCompleto}
                     </span>
                     {contrato.isDefault && (
-                      <Badge>
+                      <Badge className="bg-terracotta text-ink">
                         <Star className="size-3 fill-current" /> Padrão
                       </Badge>
                     )}
@@ -358,7 +356,7 @@ export default function Contratos() {
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle>
+                <CardTitle className="font-display text-xl font-semibold">
                   {mode === "create"
                     ? "Novos dados de contrato"
                     : formData.nomeCompleto || "Dados do contrato"}
@@ -417,10 +415,10 @@ export default function Contratos() {
                 <button
                   type="button"
                   onClick={() => handleChange("isDefault", !formData.isDefault)}
-                  className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left ${formData.isDefault ? "border-primary bg-primary/5" : ""}`}
+                  className={`flex w-full items-center gap-3 rounded-[1.25rem] border p-4 text-left transition-colors ${formData.isDefault ? "border-terracotta/40 bg-terracotta-mist/40" : "border-border/70"}`}
                 >
                   <span
-                    className={`flex size-5 items-center justify-center rounded border ${formData.isDefault ? "border-primary bg-primary text-primary-foreground" : ""}`}
+                    className={`flex size-5 items-center justify-center rounded-full border ${formData.isDefault ? "border-terracotta bg-terracotta text-ink" : ""}`}
                   >
                     {formData.isDefault && <Check className="size-3.5" />}
                   </span>

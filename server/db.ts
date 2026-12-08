@@ -137,6 +137,10 @@ export async function listUsers() {
       role: users.role,
       createdAt: users.createdAt,
       lastSignedIn: users.lastSignedIn,
+      assinaturaStatus: users.assinaturaStatus,
+      assinaturaPlano: users.assinaturaPlano,
+      testeAte: users.testeAte,
+      pagoAte: users.pagoAte,
     })
     .from(users)
     .orderBy(desc(users.createdAt));
@@ -552,6 +556,51 @@ export async function getDashboardStats(userId?: number) {
     valorOrcamento: parseFloat(valorOrcamento[0]?.total ?? "0"),
     valorConfirmado: parseFloat(valorAReceber[0]?.total ?? "0"),
     porMes: porMesFormatted,
+  };
+}
+
+/**
+ * Agendamentos por mês de um ano (gráfico do painel) + anos disponíveis para
+ * seleção. Somente leitura.
+ */
+export async function getAgendamentosPorAno(userId: number, year: number) {
+  const db = await getDb();
+  if (!db) return null;
+
+  const userCondition = eq(agendamentos.userId, userId);
+
+  const [rows, range] = await Promise.all([
+    db
+      .select({ dataEvento: agendamentos.dataEvento })
+      .from(agendamentos)
+      .where(and(userCondition, sql`YEAR(${agendamentos.dataEvento}) = ${year}`)),
+    db
+      .select({
+        min: sql<string | null>`MIN(${agendamentos.dataEvento})`,
+        max: sql<string | null>`MAX(${agendamentos.dataEvento})`,
+      })
+      .from(agendamentos)
+      .where(userCondition),
+  ]);
+
+  const counts = Array.from({ length: 12 }, () => 0);
+  for (const r of rows) {
+    const d = parseDateSafe(r.dataEvento);
+    if (d) counts[d.getMonth()] += 1;
+  }
+
+  const currentYear = new Date().getFullYear();
+  const minYear = parseDateSafe(range[0]?.min)?.getFullYear() ?? currentYear;
+  const maxYear = parseDateSafe(range[0]?.max)?.getFullYear() ?? currentYear;
+  const first = Math.min(minYear, currentYear, year);
+  const last = Math.max(maxYear, currentYear, year);
+  const anos = Array.from({ length: last - first + 1 }, (_, i) => last - i);
+
+  return {
+    year,
+    meses: counts.map((count, index) => ({ mes: index + 1, count })),
+    total: counts.reduce((a, b) => a + b, 0),
+    anos,
   };
 }
 

@@ -38,6 +38,8 @@ import StatusBadge, { getStatusAccentClass } from "@/components/StatusBadge";
 import AgendamentoModal from "@/components/AgendamentoModal";
 import { getRepertorioButtonClass } from "@/lib/repertorioStatus";
 import { useDocumentLogo } from "@/hooks/useDocumentLogo";
+import { getPdfBackground } from "@/lib/pdfTheme";
+import PageHeader from "@/components/PageHeader";
 
 function formatCurrency(value: string | number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));
@@ -129,6 +131,7 @@ export default function Agendamentos() {
       const document = await preparePDFAgenda({
         appointments: [firstPage, ...remainingPages].flatMap(pageResult => pageResult.items),
         logo: await getLogo(),
+        background: await getPdfBackground(),
       });
       const blob = await pdf(document).toBlob();
       const url = URL.createObjectURL(blob);
@@ -146,15 +149,10 @@ export default function Agendamentos() {
   return (
     <div className="space-y-5 page-enter">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Agendamentos</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            {data?.total ?? 0} {(data?.total ?? 0) === 1 ? "registro encontrado" : "registros encontrados"}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={handleGenerateReport} disabled={isGeneratingReport || isLoading} className="gap-2 border-primary/35 bg-primary/10 hover:bg-primary/20">
+      <PageHeader
+        title="Agendamentos"
+        actions={<>
+          <Button variant="outline" onClick={handleGenerateReport} disabled={isGeneratingReport || isLoading} className="gap-2">
             <Printer className="w-4 h-4" />
             <span className="hidden sm:inline">Relatório</span>
           </Button>
@@ -163,11 +161,11 @@ export default function Agendamentos() {
             <span className="hidden sm:inline">Incluir Agendamento</span>
             <span className="sm:hidden">Novo</span>
           </Button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Filters */}
-      <Card className="gap-0 border-border/50 py-0">
+      <Card className="gap-0 rounded-[1.5rem] py-0">
         <CardContent className="p-2.5">
           <div className="flex flex-col sm:flex-row gap-3">
             {/* Search */}
@@ -185,7 +183,7 @@ export default function Agendamentos() {
 
             {/* Status */}
             <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
-              <SelectTrigger className="w-40">
+              <SelectTrigger className="w-full sm:w-44">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -203,14 +201,14 @@ export default function Agendamentos() {
                 type="date"
                 value={dataInicio}
                 onChange={(e) => { setDataInicio(e.target.value); setPage(1); }}
-                className="w-36"
+                className="w-full sm:w-40"
                 title="Data inicial"
               />
               <Input
                 type="date"
                 value={dataFim}
                 onChange={(e) => { setDataFim(e.target.value); setPage(1); }}
-                className="w-36"
+                className="w-full sm:w-40"
                 title="Data final"
               />
             </div>
@@ -225,7 +223,7 @@ export default function Agendamentos() {
       </Card>
 
       {/* Table */}
-      <Card className="gap-0 overflow-hidden border-border/50 py-0">
+      <Card className="gap-0 overflow-hidden py-0">
         {isLoading ? (
           <CardContent className="p-4 space-y-3">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -234,8 +232,8 @@ export default function Agendamentos() {
           </CardContent>
         ) : data?.items.length === 0 ? (
           <CardContent className="py-16 text-center">
-            <CheckSquare className="w-12 h-12 text-muted-foreground/25 mx-auto mb-4" />
-            <p className="font-medium text-muted-foreground">Nenhum agendamento encontrado</p>
+            <CheckSquare className="w-11 h-11 text-sand mx-auto mb-4" strokeWidth={1.3} />
+            <p className="font-display text-xl font-semibold text-foreground">Nenhum agendamento encontrado</p>
             <p className="text-sm text-muted-foreground/70 mt-1">
               {hasFilters ? "Tente ajustar os filtros" : "Clique em \"Novo agendamento\" para começar"}
             </p>
@@ -243,34 +241,38 @@ export default function Agendamentos() {
         ) : (
           <>
             {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden lg:block">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b border-border/50">
-                    <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 py-2.5">Agendamento</th>
-                    <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 py-2.5">Data & Hora</th>
-                    <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 py-2.5">Local</th>
-                    <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 py-2.5">Valor</th>
-                    <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 py-2.5">Status</th>
-                    <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 py-2.5">Repertório</th>
-                    <th className="text-right text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 py-2.5">Ações</th>
+                  <tr className="border-b border-border/70 bg-linen/50 dark:bg-muted/30">
+                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Agendamento</th>
+                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Data & Hora</th>
+                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4 hidden xl:table-cell">Local</th>
+                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Valor</th>
+                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Status</th>
+                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Repertório</th>
+                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Ações</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data?.items.map((ag) => (
                     <tr
                       key={ag.id}
-                      className="border-b border-border/30 hover:bg-accent/20 transition-colors group"
+                      className="border-b border-border/50 last:border-0 hover:bg-linen/70 dark:hover:bg-muted/40 transition-colors group"
                     >
-                      <td className="px-4 py-2.5">
+                      <td className="px-3 xl:px-5 py-3.5">
                         <div>
-                          <p className="font-semibold text-sm">{ag.descricao}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5">#{ag.id}</p>
+                          <div className="flex items-center gap-3">
+                            <div>
+                              <p className="font-medium text-sm line-clamp-2 break-words" title={ag.descricao}>{ag.descricao}</p>
+                              <p className="text-[0.7rem] tracking-wider text-muted-foreground mt-0.5 tabular">#{ag.id}</p>
+                            </div>
+                          </div>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-3 xl:px-5 py-3.5">
                         <div className="flex flex-col gap-0.5">
-                          <span className="text-sm flex items-center gap-1.5">
+                          <span className="text-sm flex items-center gap-1.5 whitespace-nowrap">
                             <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
                             {formatDateSafe(ag.dataEvento)}
                           </span>
@@ -280,29 +282,30 @@ export default function Agendamentos() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 max-w-[200px]">
+                      <td className="px-3 xl:px-5 py-3.5 max-w-[200px] hidden xl:table-cell">
                         <span className="text-sm text-muted-foreground truncate block" title={ag.enderecoCerimonia}>
                           {ag.enderecoCerimonia}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5">
-                        <span className="text-sm font-medium">{formatCurrency(ag.valorServico)}</span>
+                      <td className="px-3 xl:px-5 py-3.5">
+                        <span className="text-sm font-medium tabular whitespace-nowrap">{formatCurrency(ag.valorServico)}</span>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-3 xl:px-5 py-3.5">
                         <StatusBadge status={ag.status} />
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-3 xl:px-5 py-3.5">
                         <Button
                           variant="outline"
                           size="sm"
-                          className={`h-8 ${getRepertorioButtonClass(ag.repertorioStatus)}`}
+                          className={`h-8 px-2.5 xl:px-3 ${getRepertorioButtonClass(ag.repertorioStatus)}`}
+                          title="Repertório"
                           onClick={() => navigate(`/agendamentos/${ag.id}/repertorio`)}
                         >
-                          <ListMusic className="w-3.5 h-3.5 mr-1.5" /> Repertório
+                          <ListMusic className="w-3.5 h-3.5 xl:mr-1.5" /> <span className="hidden xl:inline">Repertório</span>
                         </Button>
                       </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <td className="px-3 xl:px-5 py-3.5">
+                        <div className="flex items-center justify-start gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                           <Button
                             variant="ghost"
                             size="icon"
@@ -339,15 +342,15 @@ export default function Agendamentos() {
             </div>
 
             {/* Mobile cards */}
-            <div className="md:hidden divide-y divide-border/30">
+            <div className="lg:hidden divide-y divide-border/60">
               {data?.items.map((ag) => (
                 <div
                   key={ag.id}
-                  className="p-4 hover:bg-accent/20 transition-colors"
+                  className="p-4 transition-colors"
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1 min-w-0">
-                      <p className={`font-semibold text-sm ${getStatusAccentClass(ag.status)}`}>{ag.descricao}</p>
+                      <p className={`font-medium text-[0.95rem] ${getStatusAccentClass(ag.status)}`}>{ag.descricao}</p>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
                         <span className="text-xs text-muted-foreground flex items-center gap-1">
                           <Calendar className="w-3 h-3" />
@@ -357,12 +360,12 @@ export default function Agendamentos() {
                           <Clock className="w-3 h-3" />
                           {ag.horario?.slice(0, 5)}
                         </span>
-                        <span className="text-xs font-medium text-primary">{formatCurrency(ag.valorServico)}</span>
+                        <span className="text-xs font-medium text-terracotta-deep">{formatCurrency(ag.valorServico)}</span>
                       </div>
                     </div>
                     <StatusBadge status={ag.status} />
                   </div>
-                  <div className="flex items-center gap-2 mt-3">
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
                     <Button variant="outline" size="sm" className={`h-8 flex-1 ${getRepertorioButtonClass(ag.repertorioStatus)}`} onClick={() => navigate(`/agendamentos/${ag.id}/repertorio`)}>
                       <ListMusic className="w-3.5 h-3.5 mr-1.5" /> Repertório
                     </Button>
@@ -388,8 +391,8 @@ export default function Agendamentos() {
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="p-3 border-t border-border/50 flex items-center justify-between">
-                <p className="text-xs text-muted-foreground">
+              <div className="px-5 py-3 border-t border-border/60 flex items-center justify-between">
+                <p className="eyebrow text-[0.6rem]">
                   Página {page} de {totalPages}
                 </p>
                 <div className="flex gap-1">

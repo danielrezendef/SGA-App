@@ -166,8 +166,8 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <CreditCard className="w-5 h-5 text-primary" />
+          <DialogTitle className="flex items-center gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-terracotta-mist text-terracotta-deep dark:bg-terracotta/25 dark:text-sand"><CreditCard className="w-4 h-4" strokeWidth={1.7} /></span>
             {isEdit ? "Editar cobrança" : "Fechar orçamento"}
           </DialogTitle>
           <DialogDescription>

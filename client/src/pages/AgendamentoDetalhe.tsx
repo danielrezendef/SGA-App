@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useDocumentLogo } from "@/hooks/useDocumentLogo";
+import { getPdfBackground } from "@/lib/pdfTheme";
 import { trpc } from "@/lib/trpc";
 import { useAppAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +41,7 @@ import StatusBadge from "@/components/StatusBadge";
 import AgendamentoModal from "@/components/AgendamentoModal";
 import { getRepertorioButtonClass } from "@/lib/repertorioStatus";
 import CobrancaModal from "@/components/CobrancaModal";
+import PageHeader, { SectionLabel } from "@/components/PageHeader";
 
 function formatCurrency(value: string | number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));
@@ -144,10 +146,10 @@ export default function AgendamentoDetalhe() {
   if (isLoading) {
     return (
       <div className="space-y-4 page-enter">
-        <Skeleton className="h-8 w-48" />
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Skeleton className="h-64 lg:col-span-2" />
-          <Skeleton className="h-64" />
+        <Skeleton className="h-16 w-72 rounded-2xl" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <Skeleton className="h-80 rounded-[1.75rem] lg:col-span-2" />
+          <Skeleton className="h-80 rounded-[1.75rem]" />
         </div>
       </div>
     );
@@ -155,10 +157,10 @@ export default function AgendamentoDetalhe() {
 
   if (!hasValidId || error || !data) {
     return (
-      <div className="text-center py-16">
-          <CheckCircle2 className="w-12 h-12 text-muted-foreground/25 mx-auto mb-4" />
-        <p className="font-medium">Agendamento não encontrado</p>
-        <Button variant="outline" className="mt-4" onClick={() => navigate("/agendamentos")}>
+      <div className="text-center py-20">
+        <CheckCircle2 className="w-11 h-11 text-sand mx-auto mb-4" strokeWidth={1.3} />
+        <p className="font-display text-2xl font-semibold">Agendamento não encontrado</p>
+        <Button variant="outline" className="mt-5" onClick={() => navigate("/agendamentos")}>
           <ArrowLeft className="w-4 h-4 mr-2" /> Voltar
         </Button>
       </div>
@@ -187,10 +189,12 @@ export default function AgendamentoDetalhe() {
       const { pdf } = await import("@react-pdf/renderer");
       
       const logo = await getLogo();
+      const background = await getPdfBackground();
       const criarDocumento = (tipoDocumento: "contrato" | "recibo") => (
         <PDFRecibo
           tipoDocumento={tipoDocumento}
           logo={logo}
+          background={background}
           agendamento={{
             ...data,
             endereco: data.enderecoCerimonia,
@@ -250,41 +254,41 @@ export default function AgendamentoDetalhe() {
   return (
     <div className="space-y-5 page-enter">
       {/* Header */}
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" onClick={() => navigate("/agendamentos")}>
-          <ArrowLeft className="w-4 h-4" />
-        </Button>
-        <div className="flex-1">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-xl font-bold">{data.descricao}</h1>
+      <PageHeader
+        leading={
+          <Button variant="outline" size="icon" className="mt-1 shrink-0" onClick={() => navigate("/agendamentos")} aria-label="Voltar">
+            <ArrowLeft className="w-4 h-4" />
+          </Button>
+        }
+        eyebrow={<>Agendamento <span className="tabular">#{data.id}</span></>}
+        title={data.descricao}
+        description={
+          <span className="inline-flex flex-wrap items-center gap-2">
             <StatusBadge status={data.status} />
-          </div>
-          <p className="text-sm text-muted-foreground mt-0.5">Agendamento #{data.id}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+            <span>{formatDateSafe(data.dataEvento, "EEEE, dd 'de' MMMM 'de' yyyy")}</span>
+          </span>
+        }
+        actions={<>
           <Button
             variant="outline"
-            size="sm"
             className={getRepertorioButtonClass(data.repertorioStatus)}
             onClick={() => navigate(`/agendamentos/${id}/repertorio`)}
           >
-            <ListMusic className="w-4 h-4 mr-2" /> Repertório
+            <ListMusic className="w-4 h-4" /> Repertório
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setShowEdit(true)}>
-            <Pencil className="w-4 h-4 mr-2" /> Editar
+          <Button variant="outline" onClick={() => setShowEdit(true)}>
+            <Pencil className="w-4 h-4" /> Editar
           </Button>
-        </div>
-      </div>
+        </>}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Main info */}
         <div className="lg:col-span-2 space-y-5">
-          <Card className="border-border/50">
+          <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-primary" />
-                Dados do Agendamento
-              </CardTitle>
+              <SectionLabel>Detalhes</SectionLabel>
+              <CardTitle className="font-display text-xl font-semibold">Dados do Agendamento</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -312,7 +316,7 @@ export default function AgendamentoDetalhe() {
                 icon={<DollarSign className="w-4 h-4" />}
                 label="Valor do Serviço"
                 value={formatCurrency(data.valorServico)}
-                valueClass="text-primary font-semibold"
+                valueClass="text-terracotta-deep dark:text-sand font-medium text-base tabular"
               />
               {data.observacoes && (
                 <>
@@ -328,13 +332,13 @@ export default function AgendamentoDetalhe() {
           </Card>
 
           {/* Cobrança */}
-          <Card className="border-border/50">
+          <Card>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <CreditCard className="w-4 h-4 text-primary" />
-                  Dados de Cobrança
-                </CardTitle>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="space-y-2">
+                  <SectionLabel>Financeiro</SectionLabel>
+                  <CardTitle className="font-display text-xl font-semibold">Dados de Cobrança</CardTitle>
+                </div>
                 {canAddCobranca && (
                   <Button size="sm" onClick={() => setShowCobranca(true)}>
                     Fechar orçamento
@@ -357,7 +361,7 @@ export default function AgendamentoDetalhe() {
                       icon={<DollarSign className="w-4 h-4" />}
                       label="Valor Cobrado"
                       value={formatCurrency(cobranca.valor)}
-                      valueClass="text-primary font-semibold"
+                      valueClass="text-terracotta-deep dark:text-sand font-medium text-base tabular"
                     />
                     <InfoItem
                       icon={<CreditCard className="w-4 h-4" />}
@@ -371,10 +375,8 @@ export default function AgendamentoDetalhe() {
                       label="Endereço" 
                       value={formatCobrancaEndereco(cobranca)} 
                     />
-                  <div className="pt-3 border-t border-border/50">
-                    <Button 
-                      variant="secondary" 
-                      size="sm" 
+                  <div className="pt-4 border-t border-border/60">
+                    <Button
                       className="w-full"
                       onClick={handleDownloadPDF}
                       disabled={isGeneratingPDF || !canUseContracts}
@@ -392,8 +394,8 @@ export default function AgendamentoDetalhe() {
                   </div>
                 </div>
               ) : (
-                <div className="text-center py-8">
-                  <CreditCard className="w-10 h-10 text-muted-foreground/25 mx-auto mb-3" />
+                <div className="text-center py-10 rounded-[1.25rem] border border-dashed border-border bg-linen/40 dark:bg-muted/20">
+                  <CreditCard className="w-9 h-9 text-sand mx-auto mb-3" strokeWidth={1.3} />
                   <p className="text-sm text-muted-foreground">Nenhuma cobrança cadastrada</p>
                   {data.status === "orcamento" && (
                     <p className="text-xs text-muted-foreground/70 mt-1">
@@ -408,13 +410,29 @@ export default function AgendamentoDetalhe() {
 
         {/* Sidebar info */}
         <div className="space-y-5">
-          <Card className="border-border/50">
+          {/* Destaque escuro: data e valor */}
+          <div className="surface-ink rounded-[1.75rem] p-6">
+            <p className="eyebrow text-ink/70">Data do evento</p>
+            <div className="mt-4 flex items-end gap-4">
+              <span className="text-7xl font-normal leading-none tabular">{formatDateSafe(data.dataEvento, "dd")}</span>
+              <div className="pb-1.5">
+                <p className="font-display text-xl font-semibold capitalize leading-none">{formatDateSafe(data.dataEvento, "MMMM")}</p>
+                <p className="mt-1 text-sm text-ink/70 tabular">{formatDateSafe(data.dataEvento, "yyyy")} · {data.horario?.slice(0, 5) ?? "--:--"}</p>
+              </div>
+            </div>
+            <div className="mt-6 flex items-center justify-between border-t border-ink/10 pt-4">
+              <span className="text-xs uppercase tracking-[0.12em] text-ink/65">Valor</span>
+              <span className="text-xl font-normal tabular">{formatCurrency(data.valorServico)}</span>
+            </div>
+          </div>
+
+          <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Informações</CardTitle>
+              <SectionLabel>Informações</SectionLabel>
             </CardHeader>
             <CardContent className="space-y-3">
               <div>
-                <p className="text-xs text-muted-foreground mb-1">Status atual</p>
+                <p className="text-xs text-muted-foreground mb-1.5">Status atual</p>
                 <Select value={data.status} onValueChange={handleStatusChange} disabled={isChangingStatus}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
@@ -443,12 +461,12 @@ export default function AgendamentoDetalhe() {
           </Card>
 
           {/* Status flow */}
-          <Card className="border-border/50">
+          <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Fluxo do contrato</CardTitle>
+              <SectionLabel>Fluxo do contrato</SectionLabel>
             </CardHeader>
             <CardContent>
-              <div className="space-y-2">
+              <div className="relative space-y-4 before:absolute before:left-[0.95rem] before:top-4 before:bottom-4 before:w-px before:bg-border">
                 {[
                   { status: "orcamento", label: "Orçamento" },
                   { status: "confirmado", label: "Confirmado" },
@@ -461,12 +479,12 @@ export default function AgendamentoDetalhe() {
                   const isDone = stepIdx < currentIdx;
 
                   return (
-                    <div key={step.status} className="flex items-center gap-3">
-                      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 transition-all
-                        ${isActive ? "bg-[oklch(0.50_0.14_10)] text-[oklch(0.99_0.005_60)] shadow-sm" : isDone ? "bg-green-100 text-green-600" : "bg-muted text-muted-foreground"}`}>
+                    <div key={step.status} className="relative flex items-center gap-3">
+                      <div className={`size-8 rounded-full flex items-center justify-center text-xs font-medium shrink-0 transition-all
+                        ${isActive ? "bg-terracotta text-ink shadow-[0_8px_18px_-8px_var(--sga-terracotta)]" : isDone ? "bg-terracotta-mist text-terracotta-deep dark:bg-terracotta/25 dark:text-sand" : "bg-card border border-border text-muted-foreground"}`}>
                         {isDone ? "✓" : idx + 1}
                       </div>
-                      <span className={`text-sm ${isActive ? "font-semibold text-[oklch(0.50_0.14_10)]" : isDone ? "text-muted-foreground line-through" : "text-muted-foreground"}`}>
+                      <span className={`text-sm ${isActive ? "font-medium text-terracotta-deep" : isDone ? "text-muted-foreground line-through" : "text-muted-foreground"}`}>
                         {step.label}
                       </span>
                     </div>
@@ -518,11 +536,11 @@ function InfoItem({
 }) {
   return (
     <div className="flex gap-3">
-      <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0 text-muted-foreground mt-0.5">
+      <div className="size-9 rounded-full bg-linen dark:bg-muted flex items-center justify-center shrink-0 text-terracotta-deep dark:text-sand mt-0.5 [&_svg]:size-4 [&_svg]:stroke-[1.6]">
         {icon}
       </div>
       <div className="min-w-0">
-        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="text-[0.65rem] uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
         <p className={`text-sm mt-0.5 break-words ${valueClass || "font-medium"}`}>{value}</p>
       </div>
     </div>

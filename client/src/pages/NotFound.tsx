@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { AlertCircle, Home } from "lucide-react";
+import { Home } from "lucide-react";
 import { useLocation } from "wouter";
+import officialLogo from "@/assets/logo-sga-app.webp";
 
 export default function NotFound() {
   const [, setLocation] = useLocation();
@@ -11,42 +11,30 @@ export default function NotFound() {
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-ivory to-cream">
-      <Card className="w-full max-w-lg mx-4 shadow-lg border-border bg-card/80 backdrop-blur-sm">
-        <CardContent className="pt-8 pb-8 text-center">
-          <div className="flex justify-center mb-6">
-            <div className="relative">
-              <div className="absolute inset-0 bg-destructive/15 rounded-full animate-pulse" />
-              <AlertCircle className="relative h-16 w-16 text-destructive" />
-            </div>
-          </div>
+    <div className="app-backdrop relative flex min-h-screen w-full items-center justify-center overflow-hidden px-4">
+      <div className="surface-soft relative w-full max-w-lg rounded-[2rem] px-8 py-12 text-center">
+        <img
+          src={officialLogo}
+          alt="SGA App"
+          className="mx-auto mb-6 block h-16 w-auto object-contain mix-blend-multiply dark:rounded-xl dark:bg-white dark:mix-blend-normal"
+        />
 
-          <h1 className="text-4xl font-bold text-foreground mb-2">404</h1>
+        <p className="eyebrow">Página não encontrada</p>
+        <h1 className="mt-3 text-8xl font-normal leading-none tabular text-foreground">
+          404<span className="accent-dot" />
+        </h1>
 
-          <h2 className="text-xl font-semibold text-foreground mb-4">
-            Page Not Found
-          </h2>
+        <p className="mx-auto mt-6 max-w-sm leading-relaxed text-muted-foreground">
+          A página que você procura não existe. Ela pode ter sido movida ou removida.
+        </p>
 
-          <p className="text-muted-foreground mb-8 leading-relaxed">
-            Sorry, the page you are looking for doesn't exist.
-            <br />
-            It may have been moved or deleted.
-          </p>
-
-          <div
-            id="not-found-button-group"
-            className="flex flex-col sm:flex-row gap-3 justify-center"
-          >
-            <Button
-              onClick={handleGoHome}
-              className="bg-primary hover:bg-gold/90 text-primary-foreground px-6 py-2.5 rounded-lg transition-all duration-200 shadow-md hover:shadow-lg"
-            >
-              <Home className="w-4 h-4 mr-2" />
-              Go Home
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+        <div id="not-found-button-group" className="mt-8 flex justify-center">
+          <Button onClick={handleGoHome} className="px-6">
+            <Home className="w-4 h-4" />
+            Voltar ao início
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -16,11 +16,11 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import PageHeader from "@/components/PageHeader";
 import {
   CalendarDays,
   ExternalLink,
   FileMusic,
-  Lightbulb,
   ListMusic,
   Music2,
   Search,
@@ -77,10 +77,10 @@ function MusicList({ songs }: { songs: MusicSummary[] }) {
       {songs.map(song => (
         <div
           key={musicKey(song)}
-          className="flex flex-col gap-3 px-4 py-4 transition-colors hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 px-4 py-4 transition-colors hover:bg-linen/70 dark:hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex min-w-0 items-start gap-3">
-            <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-terracotta-mist text-terracotta-deep dark:bg-terracotta/25 dark:text-sand">
               <Music2 className="size-4" />
             </div>
             <div className="min-w-0">
@@ -137,14 +137,14 @@ function MusicList({ songs }: { songs: MusicSummary[] }) {
 function EmptyState({ searching }: { searching: boolean }) {
   return (
     <div className="flex flex-col items-center px-6 py-16 text-center">
-      <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-muted">
+      <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-terracotta-mist text-terracotta-deep dark:bg-terracotta/25 dark:text-sand">
         {searching ? (
-          <Search className="size-5 text-muted-foreground" />
+          <Search className="size-5" strokeWidth={1.6} />
         ) : (
-          <Music2 className="size-5 text-muted-foreground" />
+          <Music2 className="size-5" strokeWidth={1.6} />
         )}
       </div>
-      <p className="font-medium">
+      <p className="font-display text-xl font-semibold">
         {searching
           ? "Nenhuma música encontrada"
           : "Ainda não há músicas para sugerir"}
@@ -232,20 +232,9 @@ export default function Sugestoes() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 page-enter">
-      <div>
-        <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Lightbulb className="size-5" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold">Sugestões</h1>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              Consulte e reutilize músicas que já fizeram parte dos seus
-              repertórios.
-            </p>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        title="Sugestões"
+      />
 
       <div className="grid gap-3 sm:grid-cols-3">
         {[
@@ -257,20 +246,20 @@ export default function Sugestoes() {
             label: "repertórios consultados",
           },
         ].map(item => (
-          <Card key={item.label} className="gap-0 py-0 border-border/50">
-            <CardContent className="flex items-center gap-3 p-4">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <item.icon className="size-4" />
+          <Card key={item.label} className="gap-0 py-0">
+            <CardContent className="flex items-center gap-4 p-5">
+              <div className="flex size-11 items-center justify-center rounded-full bg-linen text-terracotta-deep dark:bg-muted dark:text-sand">
+                <item.icon className="size-[1.1rem]" strokeWidth={1.6} />
               </div>
               <div>
                 {isLoading ? (
                   <Skeleton className="mb-1 h-5 w-10" />
                 ) : (
-                  <p className="text-xl font-semibold leading-none">
+                  <p className="text-3xl font-normal leading-none tabular">
                     {item.value}
                   </p>
                 )}
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1.5 text-[0.65rem] uppercase tracking-[0.12em] text-muted-foreground">
                   {item.label}
                 </p>
               </div>
@@ -279,7 +268,7 @@ export default function Sugestoes() {
         ))}
       </div>
 
-      <Card className="gap-0 py-0 border-border/50">
+      <Card className="gap-0 py-0">
         <CardContent className="p-2.5">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -319,7 +308,7 @@ export default function Sugestoes() {
         </TabsList>
 
         {isLoading ? (
-          <Card className="gap-0 py-0 border-border/50">
+          <Card className="gap-0 py-0">
             <CardContent className="space-y-3 p-4">
               {Array.from({ length: 5 }).map((_, index) => (
                 <Skeleton key={index} className="h-20 w-full rounded-lg" />
@@ -329,9 +318,9 @@ export default function Sugestoes() {
         ) : (
           <>
             <TabsContent value="geral">
-              <Card className="gap-0 overflow-hidden py-0 border-border/50">
-                <CardHeader className="border-b py-4">
-                  <CardTitle className="text-base">
+              <Card className="gap-0 overflow-hidden py-0">
+                <CardHeader className="border-b border-border/60 py-5">
+                  <CardTitle className="font-display text-lg font-semibold">
                     {generalSongs.length}{" "}
                     {generalSongs.length === 1
                       ? "música encontrada"
@@ -347,14 +336,14 @@ export default function Sugestoes() {
             </TabsContent>
 
             <TabsContent value="momentos">
-              <Card className="gap-0 overflow-hidden py-0 border-border/50">
+              <Card className="gap-0 overflow-hidden py-0">
                 {hasResults ? (
                   <Accordion type="multiple" className="px-4">
                     {momentGroups.map(group => (
                       <AccordionItem key={group.id} value={String(group.id)}>
                         <AccordionTrigger className="hover:no-underline">
                           <div className="flex items-center gap-3 text-left">
-                            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <div className="flex size-9 items-center justify-center rounded-full bg-terracotta-mist text-terracotta-deep dark:bg-terracotta/25 dark:text-sand">
                               <Tags className="size-4" />
                             </div>
                             <div>
@@ -369,7 +358,7 @@ export default function Sugestoes() {
                           </div>
                         </AccordionTrigger>
                         <AccordionContent className="pb-3">
-                          <div className="overflow-hidden rounded-lg border">
+                          <div className="overflow-hidden rounded-2xl border border-border/70">
                             <MusicList songs={group.songs} />
                           </div>
                         </AccordionContent>
@@ -383,7 +372,7 @@ export default function Sugestoes() {
             </TabsContent>
 
             <TabsContent value="repertorios">
-              <Card className="gap-0 overflow-hidden py-0 border-border/50">
+              <Card className="gap-0 overflow-hidden py-0">
                 {hasResults ? (
                   <Accordion type="multiple" className="px-4">
                     {repertoireGroups.map(({ row, rows }) => (
@@ -393,7 +382,7 @@ export default function Sugestoes() {
                       >
                         <AccordionTrigger className="hover:no-underline">
                           <div className="flex min-w-0 items-center gap-3 text-left">
-                            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-terracotta-mist text-terracotta-deep dark:bg-terracotta/25 dark:text-sand">
                               <FileMusic className="size-4" />
                             </div>
                             <div className="min-w-0">
@@ -415,7 +404,7 @@ export default function Sugestoes() {
                           </div>
                         </AccordionTrigger>
                         <AccordionContent className="pb-3">
-                          <div className="space-y-3 rounded-lg border p-3">
+                          <div className="space-y-3 rounded-[1.25rem] border border-border/70 bg-linen/30 p-3 dark:bg-muted/20">
                             {Array.from(
                               new Map(
                                 rows.map(item => [item.momentoId, item])
@@ -426,10 +415,10 @@ export default function Sugestoes() {
                               );
                               return (
                                 <div key={moment.momentoId}>
-                                  <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  <p className="mb-2 px-1 eyebrow text-[0.62rem]">
                                     {moment.momentoNome}
                                   </p>
-                                  <div className="overflow-hidden rounded-lg border">
+                                  <div className="overflow-hidden rounded-2xl border border-border/70">
                                     <MusicList
                                       songs={summarizeMusic(momentRows)}
                                     />

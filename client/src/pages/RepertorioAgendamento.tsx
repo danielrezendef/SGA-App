@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   FileMusic,
   FilePlus2,
   Loader2,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useDocumentLogo } from "@/hooks/useDocumentLogo";
+import { getPdfBackground } from "@/lib/pdfTheme";
 import { trpc } from "@/lib/trpc";
 import { formatDateSafe } from "@shared/dateUtils";
 import {
@@ -216,12 +218,12 @@ export default function RepertorioAgendamento() {
           agendamento={agendamento}
           onBack={() => navigate(`/agendamentos/${agendamentoId}`)}
         />
-        <Card className="border-border/50">
+        <Card>
           <CardHeader className="text-center pb-2">
-            <div className="w-14 h-14 rounded-2xl bg-muted flex items-center justify-center mx-auto mb-2">
-              <FileMusic className="w-7 h-7 text-primary" />
+            <div className="w-16 h-16 rounded-full bg-terracotta-mist dark:bg-terracotta/25 flex items-center justify-center mx-auto mb-3">
+              <FileMusic className="w-7 h-7 text-terracotta-deep dark:text-sand" strokeWidth={1.5} />
             </div>
-            <CardTitle>Este agendamento ainda não possui repertório</CardTitle>
+            <CardTitle className="font-display text-2xl font-semibold">Este agendamento ainda não possui repertório</CardTitle>
             <CardDescription>
               Escolha como deseja começar. Todas as opções poderão ser editadas
               depois.
@@ -278,7 +280,12 @@ export default function RepertorioAgendamento() {
         import("@react-pdf/renderer"),
       ]);
       const blob = await pdf(
-        await preparePDFRepertorio({ agendamento, repertorio, logo: await getLogo() })
+        await preparePDFRepertorio({
+          agendamento,
+          repertorio,
+          logo: await getLogo(),
+          background: await getPdfBackground(),
+        })
       ).toBlob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -382,9 +389,9 @@ export default function RepertorioAgendamento() {
         </Button>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-end justify-between gap-3 pt-2">
         <div>
-          <h2 className="text-lg font-semibold">Momentos da cerimônia</h2>
+          <h2 className="font-display text-2xl font-semibold leading-tight">Repertório</h2>
           <p className="text-sm text-muted-foreground">
             {repertorio.momentos.length} momento(s) cadastrado(s)
           </p>
@@ -401,56 +408,51 @@ export default function RepertorioAgendamento() {
       </div>
 
       {repertorio.momentos.length ? (
-        <div className="space-y-2">
+        <div className="gap-3 lg:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid">
           {repertorio.momentos.map((momento: any, index: number) => (
-            <Card key={momento.id} className="gap-0 border-border/50 py-0 overflow-hidden">
-              <CardHeader className="px-3 py-1.5 bg-muted/25">
-                <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-                  <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">
-                    {index + 1}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <CardTitle className="text-base break-words">
-                      {momento.nome}
-                    </CardTitle>
-                  </div>
-                  {!finalized && (
-                    <div className="flex flex-wrap gap-1">
+            <Card key={momento.id} className="gap-0 py-0 overflow-hidden rounded-[1.25rem]">
+              {/* Cabeçalho do momento: número, nome, total de músicas e ações */}
+              <div className="group/momento flex items-center gap-2.5 px-3.5 py-2.5 border-b border-border/50">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-terracotta text-ink text-xs font-medium tabular">
+                  {index + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-base font-semibold leading-tight break-words">
+                    {momento.nome}
+                  </p>
+                  {momento.observacoes && (
+                    <p className="text-xs text-muted-foreground mt-0.5 break-words">
+                      {momento.observacoes}
+                    </p>
+                  )}
+                </div>
+                <span className="shrink-0 text-[0.7rem] text-muted-foreground tabular">
+                  {momento.musicas.length} {momento.musicas.length === 1 ? "música" : "músicas"}
+                </span>
+                {!finalized && (
+                  <div className="flex shrink-0 items-center">
+                    <IconButton
+                      label="Adicionar música"
+                      highlighted
+                      disabled={busy}
+                      onClick={() => setMusicaModal({ open: true, momento, musica: null })}
+                    >
+                      <Plus />
+                    </IconButton>
+                    <div className="flex items-center transition-opacity lg:opacity-0 lg:group-hover/momento:opacity-100 lg:focus-within:opacity-100">
                       <IconButton
                         label="Mover para cima"
                         disabled={index === 0 || busy}
-                        onClick={() =>
-                          moveMoment.mutate({
-                            momentoId: momento.id,
-                            direcao: "cima",
-                          })
-                        }
+                        onClick={() => moveMoment.mutate({ momentoId: momento.id, direcao: "cima" })}
                       >
                         <ArrowUp />
                       </IconButton>
                       <IconButton
                         label="Mover para baixo"
-                        disabled={
-                          index === repertorio.momentos.length - 1 || busy
-                        }
-                        onClick={() =>
-                          moveMoment.mutate({
-                            momentoId: momento.id,
-                            direcao: "baixo",
-                          })
-                        }
+                        disabled={index === repertorio.momentos.length - 1 || busy}
+                        onClick={() => moveMoment.mutate({ momentoId: momento.id, direcao: "baixo" })}
                       >
                         <ArrowDown />
-                      </IconButton>
-                      <IconButton
-                        label="Adicionar música"
-                        highlighted
-                        disabled={busy}
-                        onClick={() =>
-                          setMusicaModal({ open: true, momento, musica: null })
-                        }
-                      >
-                        <Plus />
                       </IconButton>
                       <IconButton
                         label="Editar momento"
@@ -462,9 +464,7 @@ export default function RepertorioAgendamento() {
                       <IconButton
                         label="Duplicar momento"
                         disabled={busy}
-                        onClick={() =>
-                          duplicateMoment.mutate({ momentoId: momento.id })
-                        }
+                        onClick={() => duplicateMoment.mutate({ momentoId: momento.id })}
                       >
                         <Copy />
                       </IconButton>
@@ -476,94 +476,78 @@ export default function RepertorioAgendamento() {
                           setConfirmation({
                             title: "Remover momento?",
                             description: `“${momento.nome}” e todas as suas músicas serão excluídos.`,
-                            action: () =>
-                              removeMoment.mutate({ momentoId: momento.id }),
+                            action: () => removeMoment.mutate({ momentoId: momento.id }),
                           })
                         }
                       >
                         <Trash2 />
                       </IconButton>
                     </div>
-                  )}
-                </div>
-                {momento.observacoes && (
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {momento.observacoes}
-                  </p>
+                  </div>
                 )}
-              </CardHeader>
-              <CardContent className="px-3 pt-1.5 pb-2 space-y-1.5">
-                {momento.musicas.length ? (
-                  momento.musicas.map((musica: any, musicIndex: number) => (
-                    <div
+              </div>
+
+              {/* Músicas do momento em lista compacta */}
+              {momento.musicas.length ? (
+                <ol className="divide-y divide-border/50">
+                  {momento.musicas.map((musica: any, musicIndex: number) => (
+                    <li
                       key={musica.id}
-                      className="flex items-start gap-2 rounded-lg border bg-card p-2"
+                      className="group/musica flex items-center gap-2.5 px-3.5 py-2 transition-colors hover:bg-linen/50 dark:hover:bg-muted/30"
                     >
-                      <Music2 className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                      <span className="w-6 shrink-0 text-center text-xs text-muted-foreground tabular">
+                        {musicIndex + 1}
+                      </span>
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-sm break-words">
-                          {musicIndex + 1}. {musica.titulo}
+                        <p className="text-sm leading-snug break-words">
+                          <span className="font-medium">{musica.titulo}</span>
+                          {musica.artista && (
+                            <span className="text-muted-foreground"> · {musica.artista}</span>
+                          )}
+                          {musica.tonalidade && (
+                            <span className="ml-1.5 inline-flex rounded-full bg-terracotta-mist px-2 py-0.5 align-middle text-[0.75rem] font-bold text-terracotta-deep dark:bg-terracotta/25 dark:text-sand">
+                              {musica.tonalidade}
+                            </span>
+                          )}
                         </p>
-                        {(musica.artista || musica.tonalidade) && (
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {[
-                              musica.artista,
-                              musica.tonalidade && `Tom: ${musica.tonalidade}`,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                        )}
-                        {musica.linkReferencia && (
-                          <a
-                            className="text-xs text-primary underline break-all"
-                            href={musica.linkReferencia}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Abrir referência
-                          </a>
-                        )}
                         {musica.observacoes && (
-                          <p className="text-xs text-muted-foreground mt-1">
+                          <p className="text-xs text-muted-foreground mt-0.5 break-words">
                             {musica.observacoes}
                           </p>
                         )}
                       </div>
+                      {musica.linkReferencia && (
+                        <a
+                          href={musica.linkReferencia}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Abrir referência"
+                          aria-label="Abrir referência"
+                          className="flex size-8 shrink-0 items-center justify-center rounded-full text-terracotta-deep transition-colors hover:bg-terracotta-mist dark:text-sand dark:hover:bg-terracotta/20"
+                        >
+                          <ExternalLink className="size-3.5" />
+                        </a>
+                      )}
                       {!finalized && (
-                        <div className="flex flex-wrap justify-end gap-1">
+                        <div className="flex shrink-0 items-center transition-opacity lg:opacity-0 lg:group-hover/musica:opacity-100 lg:focus-within:opacity-100">
                           <IconButton
                             label="Mover música para cima"
                             disabled={musicIndex === 0 || busy}
-                            onClick={() =>
-                              moveMusic.mutate({
-                                musicaId: musica.id,
-                                direcao: "cima",
-                              })
-                            }
+                            onClick={() => moveMusic.mutate({ musicaId: musica.id, direcao: "cima" })}
                           >
                             <ArrowUp />
                           </IconButton>
                           <IconButton
                             label="Mover música para baixo"
-                            disabled={
-                              musicIndex === momento.musicas.length - 1 || busy
-                            }
-                            onClick={() =>
-                              moveMusic.mutate({
-                                musicaId: musica.id,
-                                direcao: "baixo",
-                              })
-                            }
+                            disabled={musicIndex === momento.musicas.length - 1 || busy}
+                            onClick={() => moveMusic.mutate({ musicaId: musica.id, direcao: "baixo" })}
                           >
                             <ArrowDown />
                           </IconButton>
                           <IconButton
                             label="Editar música"
                             disabled={busy}
-                            onClick={() =>
-                              setMusicaModal({ open: true, momento, musica })
-                            }
+                            onClick={() => setMusicaModal({ open: true, momento, musica })}
                           >
                             <Pencil />
                           </IconButton>
@@ -575,8 +559,7 @@ export default function RepertorioAgendamento() {
                               setConfirmation({
                                 title: "Remover música?",
                                 description: `“${musica.titulo}” será excluída deste momento.`,
-                                action: () =>
-                                  removeMusic.mutate({ musicaId: musica.id }),
+                                action: () => removeMusic.mutate({ musicaId: musica.id }),
                               })
                             }
                           >
@@ -584,23 +567,20 @@ export default function RepertorioAgendamento() {
                           </IconButton>
                         </div>
                       )}
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-center py-3 text-muted-foreground">
-                    <Music2 className="w-7 h-7 mx-auto mb-2 opacity-25" />
-                    <p className="text-sm">Nenhuma música cadastrada</p>
-                  </div>
-                )}
-              </CardContent>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="px-3.5 py-3 text-xs text-muted-foreground">Nenhuma música cadastrada</p>
+              )}
             </Card>
           ))}
         </div>
       ) : (
-        <Card className="border-dashed">
+        <Card className="border-dashed shadow-none bg-linen/40 dark:bg-muted/20">
           <CardContent className="text-center py-12">
-            <Music2 className="w-10 h-10 text-muted-foreground/25 mx-auto mb-3" />
-            <p className="font-medium">Nenhum momento cadastrado</p>
+            <Music2 className="w-10 h-10 text-sand mx-auto mb-3" strokeWidth={1.3} />
+            <p className="font-display text-xl font-semibold">Nenhum momento cadastrado</p>
             {!finalized && (
               <Button
                 className="mt-4"
@@ -615,11 +595,11 @@ export default function RepertorioAgendamento() {
         </Card>
       )}
 
-      <Card className="border-border/50">
-        <CardHeader className="px-4 pt-3 pb-2">
-          <CardTitle className="text-base">Observações gerais</CardTitle>
+      <Card>
+        <CardHeader className="px-6 pt-1 pb-0">
+          <CardTitle className="font-display text-xl font-semibold">Observações gerais</CardTitle>
         </CardHeader>
-        <CardContent className="px-4 pb-4">
+        <CardContent className="px-6 pb-1">
           <Textarea
             rows={3}
             value={observacoes}
@@ -712,21 +692,24 @@ function PageHeader({
 }) {
   return (
     <div className="flex items-start gap-3">
-      <Button variant="ghost" size="icon" onClick={onBack}>
+      <Button variant="outline" size="icon" className="mt-1 shrink-0" onClick={onBack} aria-label="Voltar">
         <ArrowLeft className="w-4 h-4" />
       </Button>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 flex-wrap">
-          <h1 className="text-xl font-bold break-words">
-            Repertório · {agendamento.descricao}
-          </h1>
+        <div className="mb-2 flex items-center gap-2 flex-wrap">
+          <p className="eyebrow">Repertório</p>
           {status && (
-            <Badge variant={status === "FINALIZADO" ? "default" : "secondary"}>
+            <Badge
+              className={status === "FINALIZADO" ? "bg-terracotta text-ink" : "bg-terracotta-mist text-terracotta-deep border-terracotta/20"}
+            >
               {STATUS_LABELS[status] ?? status}
             </Badge>
           )}
         </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground mt-1">
+        <h1 className="display-title text-[1.85rem] sm:text-[2.25rem] break-words">
+          {agendamento.descricao}
+        </h1>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground mt-2">
           <span className="flex items-center gap-1">
             <Calendar className="w-4 h-4" />
             {formatDateSafe(agendamento.dataEvento, "dd/MM/yyyy")}
@@ -763,12 +746,12 @@ function EmptyOption({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="text-left rounded-xl border bg-card p-5 hover:border-primary hover:shadow-sm transition-all disabled:opacity-50"
+      className="text-left rounded-[1.5rem] border border-border/70 bg-card p-6 hover:border-terracotta/50 hover:-translate-y-0.5 hover:shadow-[var(--shadow-soft)] transition-all disabled:opacity-50"
     >
-      <span className="block w-10 h-10 rounded-lg bg-muted text-primary p-2 mb-3 [&>svg]:w-full [&>svg]:h-full">
+      <span className="flex size-11 items-center justify-center rounded-full bg-linen dark:bg-muted text-terracotta-deep dark:text-sand mb-4 [&>svg]:size-5 [&>svg]:stroke-[1.6]">
         {icon}
       </span>
-      <span className="font-semibold block">{title}</span>
+      <span className="font-display text-lg font-semibold block">{title}</span>
       <span className="text-sm text-muted-foreground mt-1 block">
         {description}
       </span>
@@ -794,7 +777,7 @@ function IconButton({
       size="icon"
       className={`h-8 w-8 [&_svg]:w-3.5 [&_svg]:h-3.5 ${
         highlighted
-          ? "border border-emerald-300 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 hover:text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+          ? "border border-terracotta/40 bg-terracotta-mist text-terracotta-deep hover:bg-terracotta-mist/70 dark:border-terracotta/40 dark:bg-terracotta/20 dark:text-sand dark:hover:bg-terracotta/30"
           : ""
       }`}
       aria-label={label}
@@ -809,13 +792,13 @@ function IconButton({
 function LoadingState() {
   return (
     <div className="space-y-5">
-      <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-16 w-80 rounded-2xl" />
       <div className="flex gap-2">
-        <Skeleton className="h-9 w-28" />
-        <Skeleton className="h-9 w-36" />
+        <Skeleton className="h-9 w-28 rounded-full" />
+        <Skeleton className="h-9 w-36 rounded-full" />
       </div>
-      <Skeleton className="h-28 w-full" />
-      <Skeleton className="h-64 w-full" />
+      <Skeleton className="h-28 w-full rounded-[1.5rem]" />
+      <Skeleton className="h-64 w-full rounded-[1.5rem]" />
     </div>
   );
 }

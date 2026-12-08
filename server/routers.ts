@@ -20,6 +20,7 @@ import {
   getAgendamentoById,
   getCobrancaByAgendamentoId,
   getDashboardStats,
+  getAgendamentosPorAno,
   getContratoById,
   getUserByEmail,
   getUserById,
@@ -48,6 +49,7 @@ import {
 } from "./googleCalendar";
 import { documentLogoRouter } from "./documentLogoRouter";
 import { repertorioRouter } from "./repertorioRouter";
+import { assinaturaRouter } from "./assinatura/router";
 
 if (!globalThis.crypto) {
   globalThis.crypto = webcrypto as Crypto;
@@ -519,6 +521,11 @@ const dashboardRouter = router({
   stats: protectedProcedure.query(async ({ ctx }) => {
     return getDashboardStats(ctx.user.id);
   }),
+  porAno: protectedProcedure
+    .input(z.object({ year: z.number().int().min(2000).max(2100) }))
+    .query(async ({ ctx, input }) => {
+      return getAgendamentosPorAno(ctx.user.id, input.year);
+    }),
 });
 
 const googleCalendarRouter = router({
@@ -684,6 +691,7 @@ export const appRouter = router({
 
   dashboard: dashboardRouter,
   users: usersRouter,
+  assinatura: assinaturaRouter,
 });
 
 export type AppRouter = typeof appRouter;

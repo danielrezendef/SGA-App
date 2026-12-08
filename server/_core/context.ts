@@ -4,6 +4,7 @@ import { parse as parseCookieHeader } from "cookie";
 import { jwtVerify } from "jose";
 import { getUserById } from "../db";
 import { COOKIE_NAME } from "@shared/const";
+import { garantirTeste } from "../assinatura/service";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
@@ -32,7 +33,8 @@ async function authenticateCustomJwt(req: CreateExpressContextOptions["req"]): P
     if (!Number.isInteger(userId) || userId <= 0) return null;
 
     const user = await getUserById(userId);
-    return user ?? null;
+    // Com a cobrança ligada, inicia o teste grátis de quem ainda não tem.
+    return user ? await garantirTeste(user) : null;
   } catch {
     return null;
   }

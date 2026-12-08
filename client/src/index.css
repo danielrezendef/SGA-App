@@ -4,8 +4,12 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  /* Poppins: sem serifa redonda e encorpada, em todo o app. */
+  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
@@ -40,98 +44,155 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Paleta "Soft/Day": creme, areia e terracota */
+  --color-linen: var(--sga-linen);
+  --color-paper: var(--sga-paper);
+  --color-stone: var(--sga-stone);
+  --color-sand: var(--sga-sand);
+  --color-terracotta: var(--sga-terracotta);
+  --color-terracotta-deep: var(--sga-terracotta-deep);
+  --color-terracotta-light: var(--sga-terracotta-light);
+  --color-terracotta-mist: var(--sga-terracotta-mist);
+  --color-ink: var(--sga-ink);
+  --color-ink-soft: var(--sga-ink-soft);
+
+  /* Aliases legados (mapeados para a nova paleta) */
   --color-ivory: var(--drf-ivory);
   --color-cream: var(--drf-cream);
   --color-champagne: var(--drf-champagne);
   --color-gold: var(--drf-gold);
+  --color-gold-light: var(--drf-gold-light);
   --color-espresso: var(--drf-espresso);
   --color-umber: var(--drf-umber);
+
+  --shadow-soft: 0 1px 2px rgb(74 52 40 / 0.05), 0 14px 34px -18px rgb(74 52 40 / 0.28);
+  --shadow-float: 0 2px 6px rgb(74 52 40 / 0.06), 0 26px 50px -24px rgb(74 52 40 / 0.36);
 }
 
 :root {
-  /* DRFMusical palette — use these tokens for all new interface colors. */
-  --drf-ivory: #fbf7ef;
-  --drf-cream: #f2eadb;
-  --drf-champagne: #e5d1a3;
-  --drf-gold: #b9934f;
-  --drf-gold-light: #d7bd79;
-  --drf-gold-dark: #8f6c35;
-  --drf-espresso: #2b2018;
-  --drf-umber: #5d4633;
+  /* SGA — Soft/Day. Use estes tokens para todas as cores da interface. */
+  --sga-linen: #efe9e3;
+  --sga-paper: #f9f6f2;
+  --sga-stone: #e7dfd6;
+  --sga-sand: #c9b9a8;
+  /* Destaque em tom areia (antes terracota; o nome do token foi mantido). */
+  --sga-terracotta: #bba68f;
+  --sga-terracotta-deep: #7a6752;
+  --sga-terracotta-light: #ddd0c2;
+  --sga-terracotta-mist: #ece3d8;
+  --sga-ink: #2a2522;
+  --sga-ink-soft: #554b45;
 
-  --radius: 0.75rem;
+  /* Aliases legados */
+  --drf-ivory: var(--sga-paper);
+  --drf-cream: var(--sga-stone);
+  --drf-champagne: var(--sga-terracotta-mist);
+  --drf-gold: var(--sga-terracotta);
+  --drf-gold-light: var(--sga-terracotta-light);
+  --drf-gold-dark: var(--sga-terracotta-deep);
+  --drf-espresso: var(--sga-ink);
+  --drf-umber: var(--sga-ink-soft);
 
-  --background: var(--drf-ivory);
-  --foreground: var(--drf-espresso);
-  --card: #fffdf8;
-  --card-foreground: var(--drf-espresso);
-  --popover: #fffdf8;
-  --popover-foreground: var(--drf-espresso);
-  --primary: var(--drf-gold);
-  --primary-foreground: var(--drf-espresso);
-  --secondary: var(--drf-cream);
-  --secondary-foreground: var(--drf-espresso);
-  --muted: var(--drf-cream);
-  --muted-foreground: #76572f;
-  --accent: var(--drf-champagne);
-  --accent-foreground: var(--drf-espresso);
-  --destructive: #d85858;
-  --destructive-foreground: var(--drf-ivory);
-  --border: var(--drf-champagne);
-  --input: var(--drf-champagne);
-  --ring: var(--drf-gold);
+  --radius: 1rem;
+
+  /* Vidro: véu levemente escuro + brilho branco, desfocando o que está atrás. */
+  /* Vidro em tom fumê (cinza-quente translúcido), escurecendo levemente o fundo. */
+  --glass-tint: rgb(104 94 86 / 0.16);
+  --glass-sheen: linear-gradient(145deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0.05) 55%, rgb(255 255 255 / 0.02) 100%);
+  --glass-border: rgb(255 255 255 / 0.42);
+  --glass-blur: 3px;
+  /* Desfoque do fundo fotográfico. */
+  --app-bg-blur: 0px;
+  /* Esmaecimento do fundo fotográfico (véu creme por cima da foto). */
+  --app-bg-veil: 0.9;
+
+  --background: var(--sga-linen);
+  --foreground: var(--sga-ink);
+  --card: var(--sga-paper);
+  --card-foreground: var(--sga-ink);
+  --popover: var(--sga-paper);
+  --popover-foreground: var(--sga-ink);
+  --primary: var(--sga-terracotta);
+  --primary-foreground: var(--sga-ink);
+  --secondary: var(--sga-stone);
+  --secondary-foreground: var(--sga-ink);
+  --muted: #ece5de;
+  --muted-foreground: var(--sga-ink-soft);
+  --accent: #eee7e0;
+  --accent-foreground: var(--sga-ink);
+  --destructive: #a93d33;
+  --destructive-foreground: #fbfaf6;
+  --border: #e5dcd2;
+  --input: #ddd2c6;
+  --ring: var(--sga-terracotta);
 
   /* Charts */
-  --chart-1: var(--drf-gold);
-  --chart-2: var(--drf-umber);
-  --chart-3: var(--drf-gold-light);
-  --chart-4: var(--drf-gold-dark);
-  --chart-5: var(--drf-champagne);
+  --chart-1: #ddd1c5;
+  --chart-2: var(--sga-terracotta);
+  --chart-3: var(--sga-sand);
+  --chart-4: #c79a5e;
+  --chart-5: var(--sga-ink-soft);
 
   /* Sidebar */
-  --sidebar: var(--drf-cream);
-  --sidebar-foreground: var(--drf-espresso);
-  --sidebar-primary: var(--drf-gold);
-  --sidebar-primary-foreground: var(--drf-espresso);
-  --sidebar-accent: var(--drf-champagne);
-  --sidebar-accent-foreground: var(--drf-espresso);
-  --sidebar-border: var(--drf-champagne);
-  --sidebar-ring: var(--drf-gold);
+  --sidebar: var(--sga-paper);
+  --sidebar-foreground: var(--sga-ink);
+  --sidebar-primary: var(--sga-terracotta);
+  --sidebar-primary-foreground: var(--sga-ink);
+  --sidebar-accent: var(--sga-linen);
+  --sidebar-accent-foreground: var(--sga-ink);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--sga-terracotta);
+
+  /* Status */
+  /* Orçamento = azul, Confirmado = verde, Concluído = neutro. */
+  --status-orcamento: #2e6aa3;
+  --status-orcamento-bg: #e1ebf5;
+  --status-confirmado: #3d7a4b;
+  --status-confirmado-bg: #e0eee3;
+  --status-concluido: #6f645c;
+  --status-concluido-bg: #ebe4dc;
 }
 
 .dark {
-  --background: var(--drf-espresso);
-  --foreground: var(--drf-ivory);
-  --card: #382a20;
-  --card-foreground: var(--drf-ivory);
-  --popover: #382a20;
-  --popover-foreground: var(--drf-ivory);
-  --primary: var(--drf-gold-light);
-  --primary-foreground: var(--drf-espresso);
-  --secondary: var(--drf-umber);
-  --secondary-foreground: var(--drf-ivory);
-  --muted: #493629;
-  --muted-foreground: var(--drf-champagne);
-  --accent: var(--drf-umber);
-  --accent-foreground: var(--drf-ivory);
-  --destructive: #d85858;
-  --destructive-foreground: var(--drf-ivory);
-  --border: color-mix(in srgb, var(--drf-champagne) 28%, transparent);
-  --input: color-mix(in srgb, var(--drf-champagne) 36%, transparent);
-  --ring: var(--drf-gold-light);
-  --chart-1: var(--drf-gold-light);
-  --chart-2: var(--drf-champagne);
-  --chart-3: var(--drf-gold);
-  --chart-4: #c9a75d;
-  --chart-5: var(--drf-umber);
-  --sidebar: #382a20;
-  --sidebar-foreground: var(--drf-ivory);
-  --sidebar-primary: var(--drf-gold-light);
-  --sidebar-primary-foreground: var(--drf-espresso);
-  --sidebar-accent: var(--drf-umber);
-  --sidebar-accent-foreground: var(--drf-ivory);
-  --sidebar-border: color-mix(in srgb, var(--drf-champagne) 28%, transparent);
-  --sidebar-ring: var(--drf-gold-light);
+  --background: #1b1a17;
+  --foreground: #f1ede4;
+  --card: #24231f;
+  --card-foreground: #f1ede4;
+  --popover: #24231f;
+  --popover-foreground: #f1ede4;
+  --primary: var(--sga-terracotta-light);
+  --primary-foreground: #1d1916;
+  --secondary: #302e29;
+  --secondary-foreground: #f1ede4;
+  --muted: #2c2a25;
+  --muted-foreground: #b3ad9f;
+  --accent: #302e29;
+  --accent-foreground: #f1ede4;
+  --destructive: #d0675a;
+  --destructive-foreground: #1b1a17;
+  --border: rgb(241 237 228 / 0.1);
+  --input: rgb(241 237 228 / 0.16);
+  --ring: var(--sga-terracotta-light);
+  --chart-1: #5a4f47;
+  --chart-2: var(--sga-terracotta-light);
+  --chart-3: var(--sga-sand);
+  --chart-4: #d4b27a;
+  --chart-5: #b3ad9f;
+  --sidebar: #24231f;
+  --sidebar-foreground: #f1ede4;
+  --sidebar-primary: var(--sga-terracotta-light);
+  --sidebar-primary-foreground: #1d1916;
+  --sidebar-accent: #302e29;
+  --sidebar-accent-foreground: #f1ede4;
+  --sidebar-border: rgb(241 237 228 / 0.1);
+  --sidebar-ring: var(--sga-terracotta-light);
+  --status-orcamento: #8ab8e6;
+  --status-orcamento-bg: rgb(138 184 230 / 0.14);
+  --status-confirmado: #8cc79a;
+  --status-confirmado-bg: rgb(140 199 154 / 0.14);
+  --status-concluido: #c2bcaf;
+  --status-concluido-bg: rgb(194 188 175 / 0.12);
 }
 
 @layer base {
@@ -139,15 +200,16 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
   }
   html {
-    scrollbar-color: var(--drf-gold) var(--drf-cream);
+    /* barra fina e discreta (herdada pelas áreas roláveis internas) */
+    scrollbar-color: rgb(122 103 82 / 0.22) transparent;
     scrollbar-width: thin;
   }
   ::selection {
-    background: var(--drf-gold);
-    color: var(--drf-ivory);
+    background: var(--sga-terracotta);
+    color: #fbfaf6;
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
@@ -175,17 +237,17 @@
 
   .legal-document h2 {
     margin-bottom: 0.9rem;
-    font-family: "Cormorant Garamond", serif;
-    font-size: clamp(1.55rem, 2.5vw, 1.9rem);
-    font-weight: 600;
-    line-height: 1.2;
+    font-family: var(--font-display);
+    font-size: clamp(1.6rem, 2.5vw, 2rem);
+    font-weight: 500;
+    line-height: 1.15;
     color: var(--foreground);
   }
 
   .legal-document p,
   .legal-document li {
     color: var(--muted-foreground);
-    font-size: 0.975rem;
+    font-size: 0.985rem;
     line-height: 1.8;
   }
 
@@ -198,6 +260,10 @@
   .legal-document ul {
     list-style: disc;
     padding-left: 1.35rem;
+  }
+
+  .legal-document li::marker {
+    color: var(--sga-terracotta);
   }
 
   .legal-document li + li {
@@ -223,22 +289,12 @@
 
   /**
    * Custom container utility that centers content and adds responsive padding.
-   *
-   * This overrides Tailwind's default container behavior to:
-   * - Auto-center content (mx-auto)
-   * - Add responsive horizontal padding
-   * - Set max-width for large screens
-   *
-   * Usage: <div className="container">...</div>
-   *
-   * For custom widths, use max-w-* utilities directly:
-   * <div className="max-w-6xl mx-auto px-4">...</div>
    */
   .container {
     width: 100%;
     margin-left: auto;
     margin-right: auto;
-    padding-left: 1rem; /* 16px - mobile padding */
+    padding-left: 1rem;
     padding-right: 1rem;
   }
 
@@ -249,7 +305,7 @@
 
   @media (min-width: 640px) {
     .container {
-      padding-left: 1.5rem; /* 24px - tablet padding */
+      padding-left: 1.5rem;
       padding-right: 1.5rem;
     }
   }
@@ -264,33 +320,177 @@
 
   /* Status badge styles */
   .status-orcamento {
-    background: oklch(0.92 0.06 220);
-    color: oklch(0.30 0.12 220);
-    border: 1px solid oklch(0.80 0.10 220);
+    background: var(--status-orcamento-bg);
+    color: var(--status-orcamento);
+    border: 1px solid color-mix(in srgb, var(--status-orcamento) 22%, transparent);
   }
   .status-confirmado {
-    background: oklch(0.92 0.06 145);
-    color: oklch(0.30 0.15 145);
-    border: 1px solid oklch(0.75 0.12 145);
+    background: var(--status-confirmado-bg);
+    color: var(--status-confirmado);
+    border: 1px solid color-mix(in srgb, var(--status-confirmado) 22%, transparent);
   }
   .status-concluido {
-    background: oklch(0.93 0.01 30);
-    color: oklch(0.30 0.02 30);
-    border: 1px solid oklch(0.80 0.02 30);
+    background: var(--status-concluido-bg);
+    color: var(--status-concluido);
+    border: 1px solid color-mix(in srgb, var(--status-concluido) 20%, transparent);
   }
 
   /* Status accents for text, icons and decorative elements inside cards. */
-  .status-accent-orcamento { color: oklch(0.45 0.13 220); }
-  .status-accent-confirmado { color: oklch(0.43 0.15 145); }
-  .status-accent-concluido { color: oklch(0.42 0.02 30); }
+  .status-accent-orcamento { color: var(--status-orcamento); }
+  .status-accent-confirmado { color: var(--status-confirmado); }
+  .status-accent-concluido { color: var(--status-concluido); }
 
-  .status-fill-orcamento { background: oklch(0.55 0.13 220); }
-  .status-fill-confirmado { background: oklch(0.55 0.15 145); }
-  .status-fill-concluido { background: oklch(0.50 0.02 30); }
+  .status-fill-orcamento { background: var(--status-orcamento); }
+  .status-fill-confirmado { background: var(--status-confirmado); }
+  .status-fill-concluido { background: var(--status-concluido); }
 
-  .dark .status-accent-orcamento { color: oklch(0.78 0.10 220); }
-  .dark .status-accent-confirmado { color: oklch(0.78 0.12 145); }
-  .dark .status-accent-concluido { color: oklch(0.78 0.02 30); }
+  /* ——— Linguagem visual SGA (Soft/Day) ——— */
+
+  /* Rótulo em caixa-alta espaçada ("A LITTLE ROOM TO FOCUS", "RAUMLUFT"). */
+  .eyebrow {
+    font-family: var(--font-sans);
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  /* Títulos: encorpados, espaçamento levemente justo. */
+  .display-title {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+    font-variant-numeric: lining-nums;
+  }
+  .font-display {
+    letter-spacing: -0.01em;
+    font-variant-numeric: lining-nums;
+  }
+
+  /* Superfície "soft": cartões claros com sombra difusa e brilho interno. */
+  /* Cartões de vidro: levemente escuros, com desfoque e borda clara. */
+  .surface-soft,
+  .glass-panel {
+    background: var(--glass-sheen), linear-gradient(var(--glass-tint), var(--glass-tint));
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.5),
+      inset 0 -1px 0 rgb(60 40 30 / 0.04),
+      var(--shadow-soft);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+  }
+  .dark .surface-soft,
+  .dark .glass-panel,
+  .dark .surface-ink,
+  .dark .liquid-glass {
+    background: linear-gradient(145deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.01)), rgb(24 20 18 / 0.55);
+    border-color: rgb(255 255 255 / 0.08);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 18px 40px -24px rgb(0 0 0 / 0.6);
+  }
+  /* Barra lateral flutuante também em vidro (no celular continua sólida). */
+  [data-variant="floating"] > [data-slot="sidebar-container"] [data-slot="sidebar-inner"] {
+    background: var(--glass-sheen), linear-gradient(var(--glass-tint), var(--glass-tint));
+    border-color: var(--glass-border);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+  }
+
+  /* Destaque (Este mês, data do evento): mesmo vidro dos demais cartões. */
+  .surface-ink {
+    background: var(--glass-sheen), linear-gradient(var(--glass-tint), var(--glass-tint));
+    color: var(--sga-ink);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.5),
+      inset 0 -1px 0 rgb(60 40 30 / 0.04),
+      var(--shadow-soft);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+  }
+
+  /* Painel fotográfico (login): foto + véu creme para leitura. */
+  .surface-photo {
+    position: relative;
+    isolation: isolate;
+    color: var(--sga-ink);
+    background-color: var(--sga-stone);
+    background-size: cover;
+    background-position: center;
+    box-shadow: var(--shadow-float);
+  }
+  .surface-photo::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(180deg, rgb(249 246 242 / 0.82) 0%, rgb(249 246 242 / 0.35) 45%, rgb(249 246 242 / 0.88) 100%);
+  }
+
+  /* Pílula de vidro para navegação flutuante. */
+  .dock-glass {
+    background: var(--glass-sheen), rgb(236 228 220 / 0.62);
+    backdrop-filter: blur(20px) saturate(1.3);
+    -webkit-backdrop-filter: blur(20px) saturate(1.3);
+    border: 1px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), var(--shadow-float);
+  }
+
+  /*
+   * Fundo do aplicativo: foto escolhida pelo usuário (--app-bg-image, definida
+   * em lib/appBackground.ts) sob um véu creme. Camada fixa num pseudo-elemento
+   * para funcionar também no iOS (que ignora background-attachment: fixed).
+   */
+  .app-backdrop {
+    position: relative;
+    isolation: isolate;
+    background-color: var(--background);
+  }
+  .app-backdrop::before {
+    content: "";
+    position: fixed;
+    /* Tamanho preso à janela inteira (100vw/100lvh incluem a barra de rolagem),
+       para o fundo não mudar de escala nem se mover quando a barra aparece.
+       Margem negativa para o desfoque não clarear as bordas da tela. */
+    top: calc(var(--app-bg-blur) * -4);
+    left: calc(var(--app-bg-blur) * -4);
+    width: calc(100vw + var(--app-bg-blur) * 8);
+    height: calc(100lvh + var(--app-bg-blur) * 8);
+    z-index: -1;
+    pointer-events: none;
+    filter: blur(var(--app-bg-blur));
+    background-color: var(--background);
+    background-image:
+      linear-gradient(180deg, rgb(244 238 232 / var(--app-bg-veil, 0.55)), rgb(244 238 232 / var(--app-bg-veil, 0.55))),
+      var(--app-bg-image, none);
+    background-size: cover;
+    background-position: center;
+  }
+  .dark {
+    scrollbar-color: rgb(230 220 208 / 0.2) transparent;
+  }
+  .dark .app-backdrop::before {
+    background-image:
+      linear-gradient(180deg, rgb(27 24 21 / 0.86), rgb(27 24 21 / 0.86)),
+      var(--app-bg-image, none);
+  }
+
+  /* Ponto de acento terracota ("GUTEN ABEND."). */
+  .accent-dot {
+    display: inline-block;
+    width: 0.16em;
+    height: 0.16em;
+    margin-left: 0.05em;
+    border-radius: 9999px;
+    background: var(--sga-terracotta);
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
 
   @keyframes login-clock-hour-turn {
     to { transform: translateX(-50%) rotate(360deg); }
@@ -328,7 +528,7 @@
 
   /* Gradient text */
   .gradient-text {
-    background: linear-gradient(135deg, var(--drf-gold-light), var(--drf-gold-dark));
+    background: linear-gradient(135deg, var(--sga-terracotta-light), var(--sga-terracotta-deep));
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -340,6 +540,6 @@
     to { opacity: 1; transform: translateY(0); }
   }
   .page-enter {
-    animation: fadeInUp 0.25s ease-out;
+    animation: fadeInUp 0.3s ease-out;
   }
 }
