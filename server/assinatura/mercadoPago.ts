@@ -149,14 +149,17 @@ export const pedidoPago = (order: MpOrder) => order.status === "processed" && or
 
 // ─── Referências (ligam o pagamento ao usuário) ──────────────────────────────
 export const referenciaAssinatura = (userId: number) => `sga-assinatura:${userId}`;
-export const referenciaAvulso = (userId: number, plano: Plano) => `sga-avulso:${userId}:${plano}`;
+// A API de Orders só aceita letras, números, "-" e "_" no external_reference
+// (recusa ":"), por isso o avulso usa "_" como separador.
+export const referenciaAvulso = (userId: number, plano: Plano) => `sga_avulso_${userId}_${plano}`;
 
 export function lerReferencia(ref: string | null | undefined):
   | { tipo: "assinatura"; userId: number }
   | { tipo: "avulso"; userId: number; plano: Plano }
   | null {
   if (!ref) return null;
-  const [tipo, id, plano] = ref.split(":");
+  const avulso = /^sga_avulso_(\d+)_([a-z]+)$/.exec(ref);
+  const [tipo, id, plano] = avulso ? ["sga-avulso", avulso[1], avulso[2]] : ref.split(":");
   const userId = Number(id);
   if (!Number.isInteger(userId) || userId <= 0) return null;
   if (tipo === "sga-assinatura") return { tipo: "assinatura", userId };

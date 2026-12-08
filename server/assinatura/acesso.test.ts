@@ -66,6 +66,11 @@ describe("referências do Mercado Pago", () => {
     expect(lerReferencia(referenciaAvulso(7, "trimestral"))).toEqual({ tipo: "avulso", userId: 7, plano: "trimestral" });
     expect(lerReferencia(referenciaAvulso(7, "semestral"))).toEqual({ tipo: "avulso", userId: 7, plano: "semestral" });
     expect(lerReferencia("sga-avulso:7:vitalicio")).toBeNull();
+    expect(lerReferencia("sga_avulso_7_vitalicio")).toBeNull();
+    // A API de Orders recusa ":" no external_reference.
+    expect(referenciaAvulso(7, "mensal")).toMatch(/^[A-Za-z0-9_-]+$/);
+    // Formato antigo continua sendo lido.
+    expect(lerReferencia("sga-avulso:7:mensal")).toEqual({ tipo: "avulso", userId: 7, plano: "mensal" });
     expect(lerReferencia("outra-coisa")).toBeNull();
     expect(lerReferencia(null)).toBeNull();
   });
