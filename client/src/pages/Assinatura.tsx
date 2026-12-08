@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Check, CreditCard, Loader2, QrCode, Sparkles } from "lucide-react";
+import { Check, CheckCircle2, CreditCard, Loader2, QrCode, Sparkles } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import PageHeader from "@/components/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,24 +26,122 @@ const RECURSOS = [
   "Integração com o Google Agenda",
 ];
 
+/** Pagamento em andamento: guardado na sessão para sobreviver à ida e volta do Mercado Pago. */
+type Espera = { referencia: string; inicio: number };
+const ESPERA_KEY = "sga-assinatura-espera";
+/** Por quanto tempo a tela fica conferindo o pagamento sozinha. */
+const ESPERA_MAX_MS = 20 * 60 * 1000;
+
+const referenciaPagamento = (s: { pagoAte?: string | Date | null; status?: string | null }) =>
+  `${s.pagoAte ? new Date(s.pagoAte).toISOString() : ""}|${s.status ?? ""}`;
+
+function lerEspera(): Espera | null {
+  try {
+    const raw = sessionStorage.getItem(ESPERA_KEY);
+    const e = raw ? (JSON.parse(raw) as Espera) : null;
+    return e && Date.now() - e.inicio < ESPERA_MAX_MS ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+function gravarEspera(e: Espera | null) {
+  try {
+    if (e) sessionStorage.setItem(ESPERA_KEY, JSON.stringify(e));
+    else sessionStorage.removeItem(ESPERA_KEY);
+  } catch {
+    // armazenamento bloqueado: a espera vale só enquanto a tela estiver aberta
+  }
+}
+
 export default function Assinatura() {
   const utils = trpc.useUtils();
-  const { data: s, isLoading } = trpc.assinatura.status.useQuery(undefined, { refetchOnWindowFocus: true });
+  const [espera, setEspera] = useState<Espera | null>(() => lerEspera());
+  const [confirmado, setConfirmado] = useState(false);
+  /** Aba do checkout aberta por esta tela; fechada sozinha quando o pagamento é confirmado. */
+  const abaCheckout = useRef<Window | null>(null);
+  const { data: s, isLoading } = trpc.assinatura.status.useQuery(undefined, {
+    refetchOnWindowFocus: true,
+    // Enquanto espera o pagamento (Pix pode levar alguns minutos), confere a cada 4 s.
+    refetchInterval: espera ? 4000 : false,
+  });
 
-  // Volta do Mercado Pago: o aviso de pagamento pode levar alguns segundos.
+  const encerrarEspera = useCallback(() => {
+    gravarEspera(null);
+    setEspera(null);
+  }, []);
+
+  // Volta do Mercado Pago (cartão aprovado redireciona para cá).
   useEffect(() => {
-    const retorno = new URLSearchParams(window.location.search).get("retorno");
-    if (!retorno) return;
-    toast.info("Estamos confirmando seu pagamento com o Mercado Pago. Isso pode levar alguns instantes.");
+    if (!new URLSearchParams(window.location.search).get("retorno")) return;
     window.history.replaceState(null, "", "/assinatura");
-    const timers = [5000, 15000, 30000].map(ms => window.setTimeout(() => utils.assinatura.status.invalidate(), ms));
-    return () => timers.forEach(clearTimeout);
-  }, [utils]);
+    if (!lerEspera()) {
+      // Sem registro da ida (outra aba/aparelho): confere por um tempo mesmo assim.
+      const e = { referencia: "", inicio: Date.now() };
+      gravarEspera(e);
+      setEspera(e);
+    }
+  }, []);
 
-  const irPara = (url: string) => window.location.assign(url);
+  // Detecta a confirmação: o período pago ou a situação mudou desde o início do pagamento.
+  useEffect(() => {
+    if (!espera || !s) return;
+    const atual = referenciaPagamento(s);
+    const mudou = espera.referencia ? atual !== espera.referencia : s.acesso.situacao === "ativa";
+    if (mudou && s.acesso.situacao === "ativa") {
+      encerrarEspera();
+      setConfirmado(true);
+      // Fecha a aba do Mercado Pago (o navegador permite porque foi esta tela que a abriu)
+      // e traz o usuário de volta para cá.
+      try {
+        if (abaCheckout.current && !abaCheckout.current.closed) abaCheckout.current.close();
+      } catch {
+        // navegador não deixou fechar: o usuário fecha manualmente
+      }
+      abaCheckout.current = null;
+      window.focus();
+      toast.success("Pagamento confirmado! Sua assinatura está ativa.");
+      return;
+    }
+    const restante = ESPERA_MAX_MS - (Date.now() - espera.inicio);
+    if (restante <= 0) {
+      encerrarEspera();
+      return;
+    }
+    const t = window.setTimeout(encerrarEspera, restante);
+    return () => window.clearTimeout(t);
+  }, [espera, s, encerrarEspera]);
+
+  /**
+   * Abre o checkout do Mercado Pago em outra aba e deixa esta conferindo o
+   * pagamento: no Pix o Mercado Pago não volta sozinho para o site. A aba é
+   * aberta já no clique (antes da resposta do servidor) para não ser
+   * bloqueada como pop-up; se o navegador bloquear mesmo assim, segue na
+   * própria aba.
+   */
+  const iniciarPagamento = (criar: () => Promise<{ url: string }>) => {
+    if (!s) return;
+    const aba = window.open("", "_blank");
+    criar()
+      .then(({ url }) => {
+        const e = { referencia: referenciaPagamento(s), inicio: Date.now() };
+        gravarEspera(e);
+        setConfirmado(false);
+        if (aba && !aba.closed) {
+          aba.opener = null;
+          aba.location.href = url;
+          abaCheckout.current = aba;
+          setEspera(e);
+        } else {
+          window.location.assign(url);
+        }
+      })
+      .catch(() => aba?.close());
+  };
+
   const onError = (e: { message: string }) => toast.error(e.message);
-  const cartao = trpc.assinatura.assinarCartao.useMutation({ onSuccess: r => irPara(r.url), onError });
-  const avulso = trpc.assinatura.pagarAvulso.useMutation({ onSuccess: r => irPara(r.url), onError });
+  const cartao = trpc.assinatura.assinarCartao.useMutation({ onError });
+  const avulso = trpc.assinatura.pagarAvulso.useMutation({ onError });
   const cancelar = trpc.assinatura.cancelarCartao.useMutation({
     onSuccess: () => {
       toast.success("Renovação automática cancelada. Seu acesso continua até o fim do período pago.");
@@ -102,6 +200,43 @@ export default function Assinatura() {
     <div className="space-y-5 page-enter">
       <PageHeader title="Assinatura" />
 
+      {espera && (
+        <Card className="gap-3 p-6 ring-1 ring-terracotta/40" role="status" aria-live="polite">
+          <div className="flex items-start gap-3">
+            <Loader2 className="mt-0.5 size-5 shrink-0 animate-spin text-terracotta-deep" />
+            <div className="space-y-1">
+              <p className="font-display text-lg font-semibold">Aguardando a confirmação do pagamento</p>
+              <p className="text-sm text-muted-foreground">
+                Conclua o pagamento na aba do Mercado Pago. Assim que ele for confirmado, aquela aba fecha sozinha e
+                esta tela é atualizada.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 pl-8">
+            <Button size="sm" variant="outline" onClick={() => utils.assinatura.status.invalidate()}>
+              Já paguei, verificar agora
+            </Button>
+            <Button size="sm" variant="ghost" onClick={encerrarEspera}>
+              Parar de aguardar
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {confirmado && !espera && (
+        <Card className="gap-2 p-6 ring-1 ring-emerald-600/30" role="status">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" />
+            <div className="space-y-1">
+              <p className="font-display text-lg font-semibold">Pagamento confirmado</p>
+              <p className="text-sm text-muted-foreground">
+                Obrigado! Sua assinatura está ativa até {data(s.acesso.ate)}.
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <Card className={cn("gap-3 p-6", alerta && "ring-1 ring-destructive/30")}>
         <p className={cn("font-display text-xl font-semibold", alerta && "text-destructive")}>{resumo.titulo}</p>
         <p className="text-sm text-muted-foreground">{resumo.texto}</p>
@@ -143,7 +278,7 @@ export default function Assinatura() {
                 <Button
                   className="w-full"
                   disabled={ocupado || !s.pagamentosConfigurados || cartaoAtivo}
-                  onClick={() => cartao.mutate()}
+                  onClick={() => iniciarPagamento(() => cartao.mutateAsync())}
                 >
                   {cartao.isPending ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
                   {cartaoAtivo ? "Renovação automática ativa" : "Cartão (renova sozinho)"}
@@ -152,7 +287,7 @@ export default function Assinatura() {
                   variant="outline"
                   className="w-full"
                   disabled={ocupado || !s.pagamentosConfigurados}
-                  onClick={() => avulso.mutate({ plano: "mensal" })}
+                  onClick={() => iniciarPagamento(() => avulso.mutateAsync({ plano: "mensal" }))}
                 >
                   {avulso.isPending && avulso.variables?.plano === "mensal" ? (
                     <Loader2 className="size-4 animate-spin" />
@@ -178,7 +313,7 @@ export default function Assinatura() {
                     className="w-full"
                     variant={plano === "anual" ? "default" : "outline"}
                     disabled={ocupado || !s.pagamentosConfigurados}
-                    onClick={() => avulso.mutate({ plano })}
+                    onClick={() => iniciarPagamento(() => avulso.mutateAsync({ plano }))}
                   >
                     {avulso.isPending && avulso.variables?.plano === plano && <Loader2 className="size-4 animate-spin" />}
                     Pagar {meses} meses

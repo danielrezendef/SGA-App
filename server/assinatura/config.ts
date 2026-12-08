@@ -2,10 +2,10 @@
 // Variables), para trocar preço ou ligar/desligar sem mexer no código.
 //
 //   ASSINATURA_ATIVA=true          liga a cobrança (padrão: desligada)
-//   ASSINATURA_PRECO_MENSAL=9.90       valor do plano mensal (R$)
-//   ASSINATURA_PRECO_TRIMESTRAL=27.90  valor do plano trimestral (R$)
-//   ASSINATURA_PRECO_SEMESTRAL=53.90   valor do plano semestral (R$)
-//   ASSINATURA_PRECO_ANUAL=99.00       valor do plano anual (R$)
+//   ASSINATURA_PRECO_MENSAL=14.90      valor do plano mensal (R$)
+//   ASSINATURA_PRECO_TRIMESTRAL=41.90  valor do plano trimestral (R$, ~6% de desconto)
+//   ASSINATURA_PRECO_SEMESTRAL=80.90   valor do plano semestral (R$, ~10% de desconto)
+//   ASSINATURA_PRECO_ANUAL=149.00      valor do plano anual (R$, ~17% de desconto)
 //   ASSINATURA_TESTE_DIAS=14       dias de teste grátis
 //   ASSINATURA_CARENCIA_DIAS=3     dias de carência após o vencimento
 //   MP_ACCESS_TOKEN=...            token de acesso do Mercado Pago (TEST-... no sandbox)
@@ -27,10 +27,10 @@ export function getAssinaturaConfig() {
   return {
     ativa: process.env.ASSINATURA_ATIVA === "true",
     precos: {
-      mensal: numero(process.env.ASSINATURA_PRECO_MENSAL, 9.9),
-      trimestral: numero(process.env.ASSINATURA_PRECO_TRIMESTRAL, 27.9),
-      semestral: numero(process.env.ASSINATURA_PRECO_SEMESTRAL, 53.9),
-      anual: numero(process.env.ASSINATURA_PRECO_ANUAL, 99),
+      mensal: numero(process.env.ASSINATURA_PRECO_MENSAL, 14.9),
+      trimestral: numero(process.env.ASSINATURA_PRECO_TRIMESTRAL, 41.9),
+      semestral: numero(process.env.ASSINATURA_PRECO_SEMESTRAL, 80.9),
+      anual: numero(process.env.ASSINATURA_PRECO_ANUAL, 149),
     } satisfies Record<Plano, number>,
     testeDias: Math.round(numero(process.env.ASSINATURA_TESTE_DIAS, 14)),
     carenciaDias: Math.round(numero(process.env.ASSINATURA_CARENCIA_DIAS, 3)),
