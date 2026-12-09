@@ -60,6 +60,69 @@ const FORMA_PAGAMENTO_LABELS: Record<string, string> = {
   boleto: "Boleto",
 };
 
+const esperar = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+
+/**
+ * Baixa os arquivos um de cada vez. Disparar vários `link.click()` seguidos faz o
+ * navegador móvel (principalmente no app instalado/PWA) manter apenas o último.
+ */
+async function baixarArquivos(arquivos: File[]) {
+  for (let indice = 0; indice < arquivos.length; indice++) {
+    const arquivo = arquivos[indice];
+    if (indice > 0) await esperar(800);
+    const url = URL.createObjectURL(arquivo);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = arquivo.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
+function podeCompartilharArquivos(arquivos: File[]) {
+  const dispositivoMovel = window.matchMedia?.("(pointer: coarse)").matches;
+  return Boolean(dispositivoMovel && typeof navigator.share === "function" && navigator.canShare?.({ files: arquivos }));
+}
+
+async function compartilharArquivos(arquivos: File[]) {
+  await navigator.share({ files: arquivos, title: "Contrato e recibo" });
+}
+
+/**
+ * No celular entrega os dois PDFs juntos pela folha de compartilhamento do sistema
+ * (salvar em Arquivos, WhatsApp, e-mail...). No computador, baixa os dois arquivos.
+ */
+async function entregarDocumentos(arquivos: File[]) {
+  if (!podeCompartilharArquivos(arquivos)) {
+    await baixarArquivos(arquivos);
+    toast.success("Contrato e recibo gerados com sucesso!");
+    return;
+  }
+
+  try {
+    await compartilharArquivos(arquivos);
+    toast.success("Contrato e recibo gerados com sucesso!");
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    // O gesto do toque expira enquanto os PDFs são gerados: pede um novo toque para compartilhar.
+    toast.success("Contrato e recibo prontos!", {
+      duration: Infinity,
+      action: {
+        label: "Salvar",
+        onClick: () => {
+          compartilharArquivos(arquivos).catch(erro => {
+            if (erro instanceof DOMException && erro.name === "AbortError") return;
+            console.error("Erro ao compartilhar documentos:", erro);
+            baixarArquivos(arquivos);
+          });
+        },
+      },
+    });
+  }
+}
+
 const STATUS_VALUES = ["orcamento", "confirmado", "concluido"] as const;
 type AgendamentoStatus = (typeof STATUS_VALUES)[number];
 
@@ -226,18 +289,11 @@ export default function AgendamentoDetalhe() {
         .trim()
         .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "")
         .replace(/[. ]+$/g, "");
-      const baixarArquivo = (blob: Blob, nomeArquivo: string) => {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = nomeArquivo;
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      };
-
-      baixarArquivo(contratoBlob, `Contrato ${descricaoArquivo}.pdf`);
-      baixarArquivo(reciboBlob, `Recibo ${descricaoArquivo}.pdf`);
-      toast.success("Contrato e recibo gerados com sucesso!");
+      const arquivos = [
+        new File([contratoBlob], `Contrato ${descricaoArquivo}.pdf`, { type: "application/pdf" }),
+        new File([reciboBlob], `Recibo ${descricaoArquivo}.pdf`, { type: "application/pdf" }),
+      ];
+      await entregarDocumentos(arquivos);
       
       // Mantém o agendamento confirmado ao emitir os documentos, sem rebaixar agendamentos concluídos.
       if (data.status !== "confirmado" && data.status !== "concluido") {
