@@ -100,6 +100,7 @@ export default function Dashboard() {
   const totalStatus = Object.values(statusCounts).reduce((a, b) => a + b, 0);
   const valorConfirmado = stats?.valorConfirmado ?? 0;
   const valorOrcamento = stats?.valorOrcamento ?? 0;
+  const valorAReceberMes = stats?.valorAReceberMes ?? 0;
   const pipeline = valorConfirmado + valorOrcamento;
   const confirmadoPct = pipeline > 0 ? Math.round((valorConfirmado / pipeline) * 100) : 0;
   const totalMes = stats?.totalMes ?? 0;
@@ -288,6 +289,16 @@ export default function Dashboard() {
             <p className="text-sm text-muted-foreground">A receber</p>
             <p className={`mt-1 text-[2.1rem] font-normal leading-tight tabular tracking-tight ${getStatusAccentClass("confirmado")}`}>
               <AnimatedNumber value={valorConfirmado} delay={100} duration={1600} format={formatCurrency} />
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              <AnimatedNumber
+                value={valorAReceberMes}
+                delay={150}
+                duration={1600}
+                format={formatCurrency}
+                className="font-medium text-foreground tabular"
+              />{" "}
+              em <span className="capitalize">{format(now, "MMMM", { locale: ptBR })}</span>
             </p>
           </div>
           <div data-reveal className="dash-pop space-y-3">

@@ -596,15 +596,30 @@ export async function getDashboardStats(userId?: number) {
       ),
   ]);
 
-  // A receber: agendamentos confirmados.
-  // Orçamentos e eventos já concluídos não entram neste total.
+  // A receber: valor cobrado (cobrança) dos agendamentos confirmados.
+  // Orçamentos (sem cobrança) e eventos já concluídos não entram neste total.
   const valorAReceber = await db
-    .select({ total: sql<string>`COALESCE(SUM(${agendamentos.valorServico}), 0)` })
+    .select({ total: sql<string>`COALESCE(SUM(${cobrancas.valor}), 0)` })
     .from(agendamentos)
+    .innerJoin(cobrancas, eq(cobrancas.agendamentoId, agendamentos.id))
     .where(
       and(
         userCondition,
         sql`${agendamentos.status} = 'confirmado'`
+      )
+    );
+
+  // A receber no mês corrente: valor cobrado dos confirmados com evento neste mês.
+  const valorAReceberMes = await db
+    .select({ total: sql<string>`COALESCE(SUM(${cobrancas.valor}), 0)` })
+    .from(agendamentos)
+    .innerJoin(cobrancas, eq(cobrancas.agendamentoId, agendamentos.id))
+    .where(
+      and(
+        userCondition,
+        sql`${agendamentos.status} = 'confirmado'`,
+        sql`YEAR(${agendamentos.dataEvento}) = ${year}`,
+        sql`MONTH(${agendamentos.dataEvento}) = ${month}`
       )
     );
 
@@ -630,6 +645,7 @@ export async function getDashboardStats(userId?: number) {
     proximosEventos,
     valorOrcamento: parseFloat(valorOrcamento[0]?.total ?? "0"),
     valorConfirmado: parseFloat(valorAReceber[0]?.total ?? "0"),
+    valorAReceberMes: parseFloat(valorAReceberMes[0]?.total ?? "0"),
     porMes: porMesFormatted,
   };
 }
@@ -646,8 +662,13 @@ export async function getAgendamentosPorAno(userId: number, year: number) {
 
   const [rows, range] = await Promise.all([
     db
-      .select({ dataEvento: agendamentos.dataEvento })
+      .select({
+        dataEvento: agendamentos.dataEvento,
+        status: agendamentos.status,
+        valorCobranca: cobrancas.valor,
+      })
       .from(agendamentos)
+      .leftJoin(cobrancas, eq(cobrancas.agendamentoId, agendamentos.id))
       .where(and(userCondition, sql`YEAR(${agendamentos.dataEvento}) = ${year}`)),
     db
       .select({
@@ -658,11 +679,22 @@ export async function getAgendamentosPorAno(userId: number, year: number) {
       .where(userCondition),
   ]);
 
+  // Valores em reais vêm da cobrança (valor cobrado), não do valor do serviço:
+  // orçamentos sem cobrança não somam. "A receber" = só os confirmados.
   const counts = Array.from({ length: 12 }, () => 0);
+  const valorTotal = Array.from({ length: 12 }, () => 0);
+  const valorAReceber = Array.from({ length: 12 }, () => 0);
   for (const r of rows) {
     const d = parseDateSafe(r.dataEvento);
-    if (d) counts[d.getMonth()] += 1;
+    if (!d) continue;
+    const i = d.getMonth();
+    counts[i] += 1;
+    const valor = Number(r.valorCobranca ?? 0);
+    if (!Number.isFinite(valor) || valor <= 0) continue;
+    valorTotal[i] += valor;
+    if (r.status === "confirmado") valorAReceber[i] += valor;
   }
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
   const currentYear = new Date().getFullYear();
   const minYear = parseDateSafe(range[0]?.min)?.getFullYear() ?? currentYear;
@@ -673,8 +705,15 @@ export async function getAgendamentosPorAno(userId: number, year: number) {
 
   return {
     year,
-    meses: counts.map((count, index) => ({ mes: index + 1, count })),
-    total: counts.reduce((a, b) => a + b, 0),
+    meses: counts.map((count, index) => ({
+      mes: index + 1,
+      count,
+      valorTotal: Math.round(valorTotal[index] * 100) / 100,
+      valorAReceber: Math.round(valorAReceber[index] * 100) / 100,
+    })),
+    total: sum(counts),
+    valorTotal: Math.round(sum(valorTotal) * 100) / 100,
+    valorAReceber: Math.round(sum(valorAReceber) * 100) / 100,
     anos,
   };
 }
