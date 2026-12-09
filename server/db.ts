@@ -1,7 +1,8 @@
 import { and, asc, count, desc, eq, getTableColumns, gte, ilike, like, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { parseDateSafe } from "../shared/dateUtils";
-import { agendamentos, cobrancas, contratos, InsertUser, users, Contrato, InsertContrato, repertorios } from "../drizzle/schema";
+import { agendamentos, cobrancas, contratos, InsertUser, users, Contrato, InsertContrato, repertorios, contratoModelos, contratoAgendamentos } from "../drizzle/schema";
+import { clausulasPadrao, normalizarClausulas, type ClausulaContrato } from "../shared/contratoClausulas";
 import { ENV } from "./_core/env";
 
 // Keep image bytes out of routine user/session reads.
@@ -371,6 +372,23 @@ export async function getAgendamentoById(id: number) {
 }
 
 /**
+ * Data de hoje no fuso de São Paulo. O servidor (Railway) e o MySQL podem estar em
+ * UTC: `new Date().getMonth()` ou `CURDATE()` virariam o dia/mês às 21h de Brasília.
+ */
+export function saoPauloToday(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const datePart = (type: "year" | "month" | "day") =>
+    parts.find(part => part.type === type)?.value ?? "";
+  const iso = `${datePart("year")}-${datePart("month")}-${datePart("day")}`;
+  return { iso, year: Number(datePart("year")), month: Number(datePart("month")) };
+}
+
+/**
  * Mantém como concluídos todos os eventos anteriores ao dia atual em São Paulo.
  * Eventos marcados para hoje só serão concluídos a partir do dia seguinte.
  */
@@ -378,15 +396,7 @@ export async function completePastAgendamentos(): Promise<void> {
   const db = await getDb();
   if (!db) return;
 
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const datePart = (type: "year" | "month" | "day") =>
-    parts.find(part => part.type === type)?.value ?? "";
-  const today = `${datePart("year")}-${datePart("month")}-${datePart("day")}`;
+  const today = saoPauloToday().iso;
 
   await db
     .update(agendamentos)
@@ -512,9 +522,9 @@ export async function getDashboardStats(userId?: number) {
 
   await completePastAgendamentos();
 
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
+  // "Hoje", mês e ano corrente sempre pelo horário de São Paulo (nunca o do servidor/MySQL).
+  const { iso: todayIso, year, month } = saoPauloToday();
+  const today = sql`CAST(${todayIso} AS DATE)`;
 
   const userCondition = userId ? eq(agendamentos.userId, userId) : undefined;
 
@@ -523,7 +533,6 @@ export async function getDashboardStats(userId?: number) {
     totalMes,
     porStatus,
     proximosEventos,
-    valorOrcamento,
     porMes,
   ] = await Promise.all([
     // Total por ano
@@ -547,7 +556,7 @@ export async function getDashboardStats(userId?: number) {
           sql`MONTH(${agendamentos.dataEvento}) = ${month}`
         )
       ),
-    // Por status
+    // Por status (geral, desde sempre)
     db
       .select({ status: agendamentos.status, count: count() })
       .from(agendamentos)
@@ -564,22 +573,12 @@ export async function getDashboardStats(userId?: number) {
       .where(
         and(
           userCondition,
-          gte(agendamentos.dataEvento, sql`CURDATE()`),
-          lte(agendamentos.dataEvento, sql`DATE_ADD(CURDATE(), INTERVAL 60 DAY)`)
+          gte(agendamentos.dataEvento, today),
+          lte(agendamentos.dataEvento, sql`DATE_ADD(${today}, INTERVAL 60 DAY)`)
         )
       )
       .orderBy(asc(agendamentos.dataEvento))
       .limit(5),
-    // Valor total dos Orcamento
-    db
-      .select({ total: sql<string>`COALESCE(SUM(${agendamentos.valorServico}), 0)` })
-    .from(agendamentos)
-    .where(
-      and(
-        userCondition,
-        sql`${agendamentos.status} = 'orcamento'`
-      )
-      ),
     // Agendamentos por mês (últimos 6 meses) - busca bruta para agrupar no JS
     db
       .select({ dataEvento: agendamentos.dataEvento })
@@ -589,39 +588,52 @@ export async function getDashboardStats(userId?: number) {
           userCondition,
           gte(
             agendamentos.dataEvento,
-            sql`DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 5 MONTH), '%Y-%m-01')`
+            sql`DATE_FORMAT(DATE_SUB(${today}, INTERVAL 5 MONTH), '%Y-%m-01')`
           ),
-          lte(agendamentos.dataEvento, sql`LAST_DAY(CURDATE())`)
+          lte(agendamentos.dataEvento, sql`LAST_DAY(${today})`)
         )
       ),
   ]);
 
-  // A receber: valor cobrado (cobrança) dos agendamentos confirmados.
-  // Orçamentos (sem cobrança) e eventos já concluídos não entram neste total.
-  const valorAReceber = await db
-    .select({ total: sql<string>`COALESCE(SUM(${cobrancas.valor}), 0)` })
+  // Por período (botões Este mês / Este ano / Geral dos cards Agendamentos e Financeiro),
+  // numa só consulta: quantidade e soma do Valor do Serviço por status. Os valores em reais
+  // vêm do Valor do Serviço (dados do agendamento), NÃO dos dados de cobrança.
+  const noAno = sql`YEAR(${agendamentos.dataEvento}) = ${year}`;
+  const noMes = sql`YEAR(${agendamentos.dataEvento}) = ${year} AND MONTH(${agendamentos.dataEvento}) = ${month}`;
+  const statusPorPeriodo = await db
+    .select({
+      status: agendamentos.status,
+      qtdGeral: count(),
+      qtdAno: sql<string>`COALESCE(SUM(${noAno}), 0)`,
+      qtdMes: sql<string>`COALESCE(SUM(${noMes}), 0)`,
+      valorGeral: sql<string>`COALESCE(SUM(${agendamentos.valorServico}), 0)`,
+      valorAno: sql<string>`COALESCE(SUM(CASE WHEN ${noAno} THEN ${agendamentos.valorServico} ELSE 0 END), 0)`,
+      valorMes: sql<string>`COALESCE(SUM(CASE WHEN ${noMes} THEN ${agendamentos.valorServico} ELSE 0 END), 0)`,
+    })
     .from(agendamentos)
-    .innerJoin(cobrancas, eq(cobrancas.agendamentoId, agendamentos.id))
-    .where(
-      and(
-        userCondition,
-        sql`${agendamentos.status} = 'confirmado'`
-      )
-    );
+    .where(userCondition)
+    .groupBy(agendamentos.status);
 
-  // A receber no mês corrente: valor cobrado dos confirmados com evento neste mês.
-  const valorAReceberMes = await db
-    .select({ total: sql<string>`COALESCE(SUM(${cobrancas.valor}), 0)` })
-    .from(agendamentos)
-    .innerJoin(cobrancas, eq(cobrancas.agendamentoId, agendamentos.id))
-    .where(
-      and(
-        userCondition,
-        sql`${agendamentos.status} = 'confirmado'`,
-        sql`YEAR(${agendamentos.dataEvento}) = ${year}`,
-        sql`MONTH(${agendamentos.dataEvento}) = ${month}`
-      )
-    );
+  type Periodo = "mes" | "ano" | "geral";
+  const novoResumo = () => ({ porStatus: {} as Record<string, number>, valorPorStatus: {} as Record<string, number> });
+  const periodos: Record<Periodo, ReturnType<typeof novoResumo>> = { mes: novoResumo(), ano: novoResumo(), geral: novoResumo() };
+  const centavos = (v: string | number) => Math.round(Number(v) * 100) / 100;
+  for (const r of statusPorPeriodo) {
+    periodos.mes.porStatus[r.status] = Number(r.qtdMes);
+    periodos.ano.porStatus[r.status] = Number(r.qtdAno);
+    periodos.geral.porStatus[r.status] = Number(r.qtdGeral);
+    periodos.mes.valorPorStatus[r.status] = centavos(r.valorMes);
+    periodos.ano.valorPorStatus[r.status] = centavos(r.valorAno);
+    periodos.geral.valorPorStatus[r.status] = centavos(r.valorGeral);
+  }
+  const somar = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
+  const resumoDo = (p: Periodo) => ({
+    total: somar(periodos[p].porStatus),
+    porStatus: periodos[p].porStatus,
+    /** A receber = Valor do Serviço dos confirmados (orçamentos e concluídos não entram). */
+    valorAReceber: periodos[p].valorPorStatus.confirmado ?? 0,
+    valorOrcamento: periodos[p].valorPorStatus.orcamento ?? 0,
+  });
 
   // Agrupar por mês no JavaScript
   const porMesMap = new Map<string, number>();
@@ -643,10 +655,9 @@ export async function getDashboardStats(userId?: number) {
     totalMes: totalMes[0]?.count ?? 0,
     porStatus,
     proximosEventos,
-    valorOrcamento: parseFloat(valorOrcamento[0]?.total ?? "0"),
-    valorConfirmado: parseFloat(valorAReceber[0]?.total ?? "0"),
-    valorAReceberMes: parseFloat(valorAReceberMes[0]?.total ?? "0"),
     porMes: porMesFormatted,
+    /** Quantidades e valores por período (mês e ano correntes no horário de São Paulo). */
+    periodos: { mes: resumoDo("mes"), ano: resumoDo("ano"), geral: resumoDo("geral") },
   };
 }
 
@@ -665,10 +676,9 @@ export async function getAgendamentosPorAno(userId: number, year: number) {
       .select({
         dataEvento: agendamentos.dataEvento,
         status: agendamentos.status,
-        valorCobranca: cobrancas.valor,
+        valorServico: agendamentos.valorServico,
       })
       .from(agendamentos)
-      .leftJoin(cobrancas, eq(cobrancas.agendamentoId, agendamentos.id))
       .where(and(userCondition, sql`YEAR(${agendamentos.dataEvento}) = ${year}`)),
     db
       .select({
@@ -679,24 +689,23 @@ export async function getAgendamentosPorAno(userId: number, year: number) {
       .where(userCondition),
   ]);
 
-  // Valores em reais vêm da cobrança (valor cobrado), não do valor do serviço:
-  // orçamentos sem cobrança não somam. "A receber" = só os confirmados.
+  // Valores em reais = soma do Valor do Serviço (dados do agendamento), NÃO do valor
+  // dos dados de cobrança. Orçamentos não somam (negócio ainda não fechado), como antes.
   const counts = Array.from({ length: 12 }, () => 0);
   const valorTotal = Array.from({ length: 12 }, () => 0);
-  const valorAReceber = Array.from({ length: 12 }, () => 0);
   for (const r of rows) {
     const d = parseDateSafe(r.dataEvento);
     if (!d) continue;
     const i = d.getMonth();
     counts[i] += 1;
-    const valor = Number(r.valorCobranca ?? 0);
+    if (r.status === "orcamento") continue;
+    const valor = Number(r.valorServico ?? 0);
     if (!Number.isFinite(valor) || valor <= 0) continue;
     valorTotal[i] += valor;
-    if (r.status === "confirmado") valorAReceber[i] += valor;
   }
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = saoPauloToday().year;
   const minYear = parseDateSafe(range[0]?.min)?.getFullYear() ?? currentYear;
   const maxYear = parseDateSafe(range[0]?.max)?.getFullYear() ?? currentYear;
   const first = Math.min(minYear, currentYear, year);
@@ -709,11 +718,9 @@ export async function getAgendamentosPorAno(userId: number, year: number) {
       mes: index + 1,
       count,
       valorTotal: Math.round(valorTotal[index] * 100) / 100,
-      valorAReceber: Math.round(valorAReceber[index] * 100) / 100,
     })),
     total: sum(counts),
     valorTotal: Math.round(sum(valorTotal) * 100) / 100,
-    valorAReceber: Math.round(sum(valorAReceber) * 100) / 100,
     anos,
   };
 }
@@ -852,6 +859,69 @@ export async function setDefaultContrato(userId: number, id: number): Promise<Co
   });
 
   return getContratoById(userId, id);
+}
+
+// ─── Cláusulas do contrato ────────────────────────────────────────────────────
+/** Modelo de cláusulas do usuário; sem modelo salvo, as cláusulas padrão. */
+export async function getModeloClausulas(userId: number): Promise<{ clausulas: ClausulaContrato[]; personalizado: boolean }> {
+  const db = await getDb();
+  if (!db) return { clausulas: clausulasPadrao(), personalizado: false };
+  const [row] = await db
+    .select({ clausulas: contratoModelos.clausulas })
+    .from(contratoModelos)
+    .where(eq(contratoModelos.userId, userId))
+    .limit(1);
+  const clausulas = normalizarClausulas(row?.clausulas);
+  return clausulas ? { clausulas, personalizado: true } : { clausulas: clausulasPadrao(), personalizado: false };
+}
+
+export async function salvarModeloClausulas(userId: number, clausulas: ClausulaContrato[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .insert(contratoModelos)
+    .values({ userId, clausulas })
+    .onDuplicateKeyUpdate({ set: { clausulas } });
+}
+
+/** Volta ao padrão: apaga o modelo salvo. */
+export async function restaurarModeloClausulas(userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(contratoModelos).where(eq(contratoModelos.userId, userId));
+}
+
+/** Cópia das cláusulas de um agendamento (null se o contrato ainda não foi gerado/ajustado). */
+export async function getClausulasDoAgendamento(agendamentoId: number): Promise<ClausulaContrato[] | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const [row] = await db
+    .select({ clausulas: contratoAgendamentos.clausulas })
+    .from(contratoAgendamentos)
+    .where(eq(contratoAgendamentos.agendamentoId, agendamentoId))
+    .limit(1);
+  return normalizarClausulas(row?.clausulas);
+}
+
+export async function salvarClausulasDoAgendamento(userId: number, agendamentoId: number, clausulas: ClausulaContrato[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .insert(contratoAgendamentos)
+    .values({ userId, agendamentoId, clausulas })
+    .onDuplicateKeyUpdate({ set: { clausulas } });
+}
+
+/**
+ * Cláusulas para gerar o contrato do agendamento: a cópia já guardada ou, na primeira
+ * geração, o modelo atual, que passa a ser a cópia desse agendamento.
+ */
+export async function congelarClausulasDoAgendamento(userId: number, agendamentoId: number): Promise<ClausulaContrato[]> {
+  const existentes = await getClausulasDoAgendamento(agendamentoId);
+  if (existentes) return existentes;
+  const { clausulas } = await getModeloClausulas(userId);
+  await salvarClausulasDoAgendamento(userId, agendamentoId, clausulas);
+  return clausulas;
 }
 
 

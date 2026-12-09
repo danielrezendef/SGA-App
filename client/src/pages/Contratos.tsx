@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useLocation, useSearch } from "wouter";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { trpc } from "@/lib/trpc";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import PageHeader, { SectionLabel } from "@/components/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,24 +21,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Check,
-  Loader2,
-  Pencil,
-  Plus,
-  Search,
-  Star,
-  Trash2,
-} from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FileText, IdCard, Info, Loader2, Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppAuth } from "@/contexts/AuthContext";
+import ModeloContratoCard from "@/components/contrato/ModeloContratoCard";
 
 type FormDataType = {
   nomeCompleto: string;
@@ -63,6 +54,7 @@ const initialFormData: FormDataType = {
 };
 
 type ContratoItem = inferRouterOutputs<AppRouter>["contratos"]["list"][number];
+type Aba = "dados" | "modelo";
 
 function contratoToForm(contrato: ContratoItem): FormDataType {
   return {
@@ -79,15 +71,63 @@ function contratoToForm(contrato: ContratoItem): FormDataType {
   };
 }
 
+/** Pontinho na aba quando há alterações não salvas. */
+function PontoAlterado() {
+  return <span className="size-1.5 shrink-0 rounded-full bg-terracotta" aria-label="alterações não salvas" />;
+}
+
+/** Linha de leitura (rótulo pequeno + valor). */
+function Dado({ rotulo, children, className }: { rotulo: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={cn("min-w-0 space-y-1", className)}>
+      <dt className="text-xs text-muted-foreground">{rotulo}</dt>
+      <dd className="break-words text-[0.95rem] font-medium leading-snug">{children || "—"}</dd>
+    </div>
+  );
+}
+
+/** Campo do formulário (rótulo + input), com largura em colunas de uma grade de 6. */
+function Campo({
+  id,
+  rotulo,
+  obrigatorio,
+  className,
+  children,
+}: {
+  id: string;
+  rotulo: string;
+  obrigatorio?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn("space-y-2", className)}>
+      <Label htmlFor={id}>
+        {rotulo}
+        {obrigatorio && <span className="text-terracotta-deep">*</span>}
+      </Label>
+      {children}
+    </div>
+  );
+}
+
 export default function Contratos() {
   const { user } = useAppAuth();
   const canUseContracts = Boolean(user?.gerarContratoAutomaticamente);
   const utils = trpc.useUtils();
+  const [, navigate] = useLocation();
+  const search = useSearch();
+  const aba: Aba = new URLSearchParams(search).get("aba") === "modelo" ? "modelo" : "dados";
+  const trocarAba = (valor: string) =>
+    navigate(valor === "modelo" ? "/contratos?aba=modelo" : "/contratos", { replace: true });
+
   const [formData, setFormData] = useState<FormDataType>(initialFormData);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mode, setMode] = useState<"view" | "edit" | "create">("view");
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [isSearchingCep, setIsSearchingCep] = useState(false);
+  const [modeloAlterado, setModeloAlterado] = useState(false);
+  const aoMudarModelo = useCallback((alterado: boolean) => setModeloAlterado(alterado), []);
 
   const {
     data: contratos = [],
@@ -100,19 +140,16 @@ export default function Contratos() {
   });
 
   const orderedContratos = useMemo(
-    () =>
-      [...contratos].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)),
+    () => [...contratos].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)),
     [contratos]
   );
-  const selectedContrato =
-    contratos.find(item => item.id === selectedId) ?? null;
+  const selectedContrato = contratos.find(item => item.id === selectedId) ?? null;
 
   useEffect(() => {
     if (isLoading) return;
     if (mode === "create") return;
     const selected = contratos.find(item => item.id === selectedId);
-    const next =
-      selected ?? contratos.find(item => item.isDefault) ?? contratos[0];
+    const next = selected ?? contratos.find(item => item.isDefault) ?? contratos[0];
     if (next) {
       setSelectedId(next.id);
       setFormData(contratoToForm(next));
@@ -124,10 +161,7 @@ export default function Contratos() {
   }, [contratos, isLoading, mode, selectedId]);
 
   const invalidateContratos = async () => {
-    await Promise.all([
-      utils.contratos.list.invalidate(),
-      utils.contratos.get.invalidate(),
-    ]);
+    await Promise.all([utils.contratos.list.invalidate(), utils.contratos.get.invalidate()]);
   };
 
   const createMutation = trpc.contratos.create.useMutation({
@@ -151,7 +185,7 @@ export default function Contratos() {
 
   const setDefaultMutation = trpc.contratos.setDefault.useMutation({
     onSuccess: async () => {
-      toast.success("Contrato padrão atualizado.");
+      toast.success("Cadastro padrão atualizado.");
       await invalidateContratos();
     },
     onError: err => toast.error(err.message),
@@ -176,10 +210,7 @@ export default function Contratos() {
     let formatted = value.replace(/\D/g, "").slice(0, 11);
     formatted = formatted.replace(/(\d{3})(\d)/, "$1.$2");
     formatted = formatted.replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3");
-    formatted = formatted.replace(
-      /(\d{3})\.(\d{3})\.(\d{3})(\d)/,
-      "$1.$2.$3-$4"
-    );
+    formatted = formatted.replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, "$1.$2.$3-$4");
     handleChange("cpf", formatted);
   };
 
@@ -208,8 +239,7 @@ export default function Contratos() {
 
   const handleCepChange = (value: string) => {
     let formatted = value.replace(/\D/g, "").slice(0, 8);
-    if (formatted.length > 5)
-      formatted = formatted.replace(/(\d{5})(\d)/, "$1-$2");
+    if (formatted.length > 5) formatted = formatted.replace(/(\d{5})(\d)/, "$1-$2");
     handleChange("cep", formatted);
     if (formatted.replace(/\D/g, "").length === 8) {
       void searchCep(formatted.replace(/\D/g, ""));
@@ -235,9 +265,7 @@ export default function Contratos() {
       setFormData(contratoToForm(selectedContrato));
       setMode("view");
     } else if (contratos.length > 0) {
-      selectContrato(
-        contratos.find(item => item.isDefault)?.id ?? contratos[0].id
-      );
+      selectContrato(contratos.find(item => item.isDefault)?.id ?? contratos[0].id);
     } else {
       setFormData(initialFormData);
     }
@@ -282,303 +310,347 @@ export default function Contratos() {
   };
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
-  const isFormDisabled = !canUseContracts || mode === "view" || isSaving;
+  const editando = mode !== "view";
+  // A lista lateral só aparece quando há mais de um cadastro (ou um novo sendo criado ao lado de outros).
+  const mostrarLista = contratos.length > 1 || (mode === "create" && contratos.length > 0);
+
+  const tituloDetalhe =
+    mode === "create"
+      ? contratos.length === 0
+        ? "Cadastre seus dados"
+        : "Novo cadastro"
+      : mode === "edit"
+        ? "Editar cadastro"
+        : selectedContrato?.nomeCompleto || "Dados cadastrais";
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
-        title={<span className="inline-flex items-center gap-3">
-          Contratos
-          {(isLoading || isFetching) && (
-            <Loader2 className="size-5 animate-spin text-terracotta-deep" />
-          )}
-        </span>}
-        actions={
-          <Button
-            onClick={startCreate}
-            disabled={!canUseContracts || mode === "create"}
-          >
-            <Plus className="size-4" /> Novos dados
-          </Button>
+        title={
+          <span className="inline-flex items-center gap-3">
+            Contratos
+            {(isLoading || isFetching) && <Loader2 className="size-5 animate-spin text-terracotta-deep" />}
+          </span>
         }
+        description="Seus dados como contratada e o texto usado nos contratos gerados."
       />
 
-      <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <Card className="h-fit">
-          <CardHeader>
-            <SectionLabel>Cadastros</SectionLabel>
-            <CardTitle className="font-display text-xl font-semibold">Dados cadastrados</CardTitle>
-            <CardDescription>
-              {contratos.length}{" "}
-              {contratos.length === 1 ? "cadastro" : "cadastros"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {isLoading ? (
-              <div className="flex justify-center py-8">
-                <Loader2 className="size-5 animate-spin" />
-              </div>
-            ) : orderedContratos.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">
-                Nenhum dado de contrato cadastrado.
-              </p>
-            ) : (
-              orderedContratos.map(contrato => (
-                <button
-                  key={contrato.id}
-                  type="button"
-                  onClick={() => selectContrato(contrato.id)}
-                  className={`w-full rounded-[1.25rem] border p-4 text-left transition-all hover:bg-linen dark:hover:bg-muted/50 ${selectedId === contrato.id && mode !== "create" ? "border-terracotta/50 bg-terracotta-mist/60 shadow-[var(--shadow-soft)] dark:bg-terracotta/15" : "border-border/70"}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="font-medium leading-tight">
-                      {contrato.nomeCompleto}
-                    </span>
-                    {contrato.isDefault && (
-                      <Badge className="bg-terracotta text-ink">
-                        <Star className="size-3 fill-current" /> Padrão
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {contrato.cpf}
-                  </p>
-                  <p className="mt-1 truncate text-xs text-muted-foreground">
-                    {contrato.cidade} - {contrato.estado}
-                  </p>
-                </button>
-              ))
+      {!canUseContracts && (
+        <div className="flex items-start gap-3 rounded-[1.25rem] border border-terracotta/30 bg-terracotta-mist/40 p-4 text-sm">
+          <Info className="mt-0.5 size-4 shrink-0 text-terracotta-deep" />
+          <p>
+            A emissão de contratos está desativada. Para editar, ative{" "}
+            <button
+              type="button"
+              onClick={() => navigate("/perfil")}
+              className="font-medium text-terracotta-deep underline underline-offset-2"
+            >
+              “Emitir contrato automaticamente” no perfil
+            </button>
+            .
+          </p>
+        </div>
+      )}
+
+      <Tabs value={aba} onValueChange={trocarAba} className="gap-5">
+        <TabsList className="grid h-11 w-full grid-cols-2 sm:inline-flex sm:w-fit">
+          <TabsTrigger value="dados" className="gap-2 px-3 text-[0.8125rem] sm:px-5 sm:text-sm">
+            <IdCard className="hidden sm:block" /> Dados cadastrais
+            {editando && <PontoAlterado />}
+          </TabsTrigger>
+          <TabsTrigger value="modelo" className="gap-2 px-3 text-[0.8125rem] sm:px-5 sm:text-sm">
+            <FileText className="hidden sm:block" /> Modelo do contrato
+            {modeloAlterado && <PontoAlterado />}
+          </TabsTrigger>
+        </TabsList>
+
+        {/* As duas abas ficam montadas: trocar de aba não perde o que está sendo editado. */}
+        <TabsContent value="dados" forceMount className="space-y-4 data-[state=inactive]:hidden">
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 text-sm text-muted-foreground">
+              Quem assina como contratada.
+            </p>
+            {contratos.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0 whitespace-nowrap"
+                onClick={startCreate}
+                disabled={!canUseContracts || editando}
+              >
+                <Plus className="size-4" /> Novo cadastro
+              </Button>
             )}
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardTitle className="font-display text-xl font-semibold">
-                  {mode === "create"
-                    ? "Novos dados de contrato"
-                    : formData.nomeCompleto || "Dados do contrato"}
-                </CardTitle>
-                <CardDescription>
-                  {mode === "view"
-                    ? "Confira os dados selecionados."
-                    : "Preencha os campos obrigatórios e salve."}
-                </CardDescription>
-              </div>
-              {selectedContrato && mode === "view" && (
-                <div className="flex gap-2">
-                  {!selectedContrato.isDefault && (
-                    <Button
+          <div className={cn("grid gap-5", mostrarLista && "lg:grid-cols-[300px_minmax(0,1fr)]")}>
+            {mostrarLista && (
+              <div
+                role="list"
+                aria-label="Cadastros"
+                className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] lg:mx-0 [&::-webkit-scrollbar]:hidden lg:flex-col lg:overflow-visible lg:px-0"
+              >
+                {orderedContratos.map(contrato => {
+                  const ativo = selectedId === contrato.id && mode !== "create";
+                  return (
+                    <button
+                      key={contrato.id}
+                      role="listitem"
                       type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setDefaultMutation.mutate({ id: selectedContrato.id })
-                      }
-                      disabled={
-                        !canUseContracts || setDefaultMutation.isPending
-                      }
+                      onClick={() => selectContrato(contrato.id)}
+                      aria-current={ativo ? "true" : undefined}
+                      className={cn(
+                        "w-[15rem] shrink-0 rounded-[1.25rem] border p-4 text-left transition-all hover:bg-linen lg:w-full dark:hover:bg-muted/50",
+                        ativo
+                          ? "border-terracotta/50 bg-terracotta-mist/60 shadow-[var(--shadow-soft)] dark:bg-terracotta/15"
+                          : "border-border/70 bg-card/60"
+                      )}
                     >
-                      <Star className="size-4" /> Definir como padrão
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={() => setMode("edit")}
-                    disabled={!canUseContracts}
-                    aria-label="Editar"
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={() => setDeleteId(selectedContrato.id)}
-                    disabled={!canUseContracts}
-                    aria-label="Excluir"
-                  >
-                    <Trash2 className="size-4 text-destructive" />
-                  </Button>
-                </div>
-              )}
-            </div>
-          </CardHeader>
+                      <span className="block truncate font-medium leading-tight">{contrato.nomeCompleto}</span>
+                      <span className="mt-1.5 block text-xs text-muted-foreground">{contrato.cpf}</span>
+                      <span className="mt-0.5 flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-xs text-muted-foreground">
+                          {contrato.cidade} - {contrato.estado}
+                        </span>
+                        {contrato.isDefault && (
+                          <Badge className="shrink-0 bg-terracotta text-ink">
+                            <Star className="size-3 fill-current" /> Padrão
+                          </Badge>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {mode === "create" && contratos.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleChange("isDefault", !formData.isDefault)}
-                  className={`flex w-full items-center gap-3 rounded-[1.25rem] border p-4 text-left transition-colors ${formData.isDefault ? "border-terracotta/40 bg-terracotta-mist/40" : "border-border/70"}`}
-                >
-                  <span
-                    className={`flex size-5 items-center justify-center rounded-full border ${formData.isDefault ? "border-terracotta bg-terracotta text-ink" : ""}`}
-                  >
-                    {formData.isDefault && <Check className="size-3.5" />}
-                  </span>
-                  <span>
-                    <span className="block text-sm font-medium">
-                      Usar estes dados como padrão
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      Substitui o padrão atual após salvar.
-                    </span>
-                  </span>
-                </button>
-              )}
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="nomeCompleto">Nome completo *</Label>
-                  <Input
-                    id="nomeCompleto"
-                    value={formData.nomeCompleto}
-                    onChange={e => handleChange("nomeCompleto", e.target.value)}
-                    disabled={isFormDisabled}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="cpf">CPF *</Label>
-                  <Input
-                    id="cpf"
-                    value={formData.cpf}
-                    onChange={e => handleCpfChange(e.target.value)}
-                    placeholder="000.000.000-00"
-                    disabled={isFormDisabled}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="cep">CEP</Label>
-                  <div className="relative">
-                    <Input
-                      id="cep"
-                      value={formData.cep}
-                      onChange={e => handleCepChange(e.target.value)}
-                      placeholder="00000-000"
-                      disabled={isFormDisabled}
-                    />
-                    {isSearchingCep && (
-                      <Search className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-pulse text-muted-foreground" />
+            <Card className="gap-5">
+              <CardHeader>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <SectionLabel>{editando ? "Contratada" : "Contratada nos contratos"}</SectionLabel>
+                    <CardTitle className="flex flex-wrap items-center gap-2 font-display text-xl font-semibold">
+                      <span className="min-w-0 break-words">{tituloDetalhe}</span>
+                    </CardTitle>
+                    {editando && (
+                      <CardDescription>
+                        {mode === "create" && contratos.length === 0
+                          ? "Eles aparecem como contratada em todos os contratos gerados."
+                          : "Campos com * são obrigatórios. Pelo CEP o endereço é preenchido sozinho."}
+                      </CardDescription>
                     )}
                   </div>
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="rua">Rua *</Label>
-                  <Input
-                    id="rua"
-                    value={formData.rua}
-                    onChange={e => handleChange("rua", e.target.value)}
-                    disabled={isFormDisabled}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="numero">Número *</Label>
-                  <Input
-                    id="numero"
-                    value={formData.numero}
-                    onChange={e => handleChange("numero", e.target.value)}
-                    disabled={isFormDisabled}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="complemento">Complemento</Label>
-                  <Input
-                    id="complemento"
-                    value={formData.complemento}
-                    onChange={e => handleChange("complemento", e.target.value)}
-                    disabled={isFormDisabled}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="bairro">Bairro *</Label>
-                  <Input
-                    id="bairro"
-                    value={formData.bairro}
-                    onChange={e => handleChange("bairro", e.target.value)}
-                    disabled={isFormDisabled}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="cidade">Cidade *</Label>
-                  <Input
-                    id="cidade"
-                    value={formData.cidade}
-                    onChange={e => handleChange("cidade", e.target.value)}
-                    disabled={isFormDisabled}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="estado">Estado (UF) *</Label>
-                  <Input
-                    id="estado"
-                    value={formData.estado}
-                    onChange={e =>
-                      handleChange("estado", e.target.value.toUpperCase())
-                    }
-                    maxLength={2}
-                    disabled={isFormDisabled}
-                  />
-                </div>
-              </div>
-
-              {mode !== "view" && (
-                <div className="flex gap-3 pt-2">
-                  <Button
-                    type="submit"
-                    className="flex-1"
-                    disabled={!canUseContracts || isSaving}
-                  >
-                    {isSaving && <Loader2 className="size-4 animate-spin" />}{" "}
-                    Salvar
-                  </Button>
-                  {(contratos.length > 0 || mode === "edit") && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="flex-1"
-                      onClick={cancelForm}
-                      disabled={isSaving}
-                    >
-                      Cancelar
-                    </Button>
+                  {selectedContrato && !editando && (
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      {!selectedContrato.isDefault && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="whitespace-nowrap"
+                          onClick={() => setDefaultMutation.mutate({ id: selectedContrato.id })}
+                          disabled={!canUseContracts || setDefaultMutation.isPending}
+                        >
+                          {setDefaultMutation.isPending ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Star className="size-4" />
+                          )}
+                          Tornar padrão
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="whitespace-nowrap"
+                        onClick={() => setMode("edit")}
+                        disabled={!canUseContracts}
+                      >
+                        <Pencil className="size-4" /> Editar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        onClick={() => setDeleteId(selectedContrato.id)}
+                        disabled={!canUseContracts}
+                        aria-label="Excluir cadastro"
+                        title="Excluir cadastro"
+                      >
+                        <Trash2 className="size-4 text-destructive" />
+                      </Button>
+                    </div>
                   )}
                 </div>
-              )}
-            </form>
-          </CardContent>
-        </Card>
-      </div>
+              </CardHeader>
 
-      <AlertDialog
-        open={deleteId !== null}
-        onOpenChange={open => !open && setDeleteId(null)}
-      >
+              <CardContent>
+                {isLoading ? (
+                  <div className="flex justify-center py-8">
+                    <Loader2 className="size-5 animate-spin" />
+                  </div>
+                ) : !editando && selectedContrato ? (
+                  // Leitura: dados limpos, sem campos desabilitados.
+                  <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+                    <Dado rotulo="CPF">{selectedContrato.cpf}</Dado>
+                    <Dado rotulo="Endereço" className="sm:col-span-2">
+                      {selectedContrato.rua}, {selectedContrato.numero}
+                      {selectedContrato.complemento ? ` - ${selectedContrato.complemento}` : ""}
+                      <span className="mt-0.5 block text-sm font-normal text-muted-foreground">
+                        {selectedContrato.bairro} · {selectedContrato.cidade} - {selectedContrato.estado}
+                        {selectedContrato.cep ? ` · CEP ${selectedContrato.cep}` : ""}
+                      </span>
+                    </Dado>
+                  </dl>
+                ) : (
+                  <form onSubmit={handleSubmit} className="space-y-6">
+                    <div className="grid grid-cols-6 gap-4">
+                      <Campo id="nomeCompleto" rotulo="Nome completo" obrigatorio className="col-span-6">
+                        <Input
+                          id="nomeCompleto"
+                          value={formData.nomeCompleto}
+                          onChange={e => handleChange("nomeCompleto", e.target.value)}
+                          disabled={!canUseContracts || isSaving}
+                          autoComplete="name"
+                        />
+                      </Campo>
+                      <Campo id="cpf" rotulo="CPF" obrigatorio className="col-span-6 sm:col-span-3">
+                        <Input
+                          id="cpf"
+                          value={formData.cpf}
+                          onChange={e => handleCpfChange(e.target.value)}
+                          placeholder="000.000.000-00"
+                          inputMode="numeric"
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </Campo>
+                      <Campo id="cep" rotulo="CEP" className="col-span-6 sm:col-span-3">
+                        <div className="relative">
+                          <Input
+                            id="cep"
+                            value={formData.cep}
+                            onChange={e => handleCepChange(e.target.value)}
+                            placeholder="00000-000"
+                            inputMode="numeric"
+                            autoComplete="postal-code"
+                            disabled={!canUseContracts || isSaving}
+                          />
+                          {isSearchingCep && (
+                            <Search className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-pulse text-muted-foreground" />
+                          )}
+                        </div>
+                      </Campo>
+                      <Campo id="rua" rotulo="Rua" obrigatorio className="col-span-6 sm:col-span-4">
+                        <Input
+                          id="rua"
+                          value={formData.rua}
+                          onChange={e => handleChange("rua", e.target.value)}
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </Campo>
+                      <Campo id="numero" rotulo="Número" obrigatorio className="col-span-2">
+                        <Input
+                          id="numero"
+                          value={formData.numero}
+                          onChange={e => handleChange("numero", e.target.value)}
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </Campo>
+                      <Campo id="complemento" rotulo="Complemento" className="col-span-4 sm:col-span-3">
+                        <Input
+                          id="complemento"
+                          value={formData.complemento}
+                          onChange={e => handleChange("complemento", e.target.value)}
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </Campo>
+                      <Campo id="bairro" rotulo="Bairro" obrigatorio className="col-span-6 sm:col-span-3">
+                        <Input
+                          id="bairro"
+                          value={formData.bairro}
+                          onChange={e => handleChange("bairro", e.target.value)}
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </Campo>
+                      <Campo id="cidade" rotulo="Cidade" obrigatorio className="col-span-4">
+                        <Input
+                          id="cidade"
+                          value={formData.cidade}
+                          onChange={e => handleChange("cidade", e.target.value)}
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </Campo>
+                      <Campo id="estado" rotulo="UF" obrigatorio className="col-span-2">
+                        <Input
+                          id="estado"
+                          value={formData.estado}
+                          onChange={e => handleChange("estado", e.target.value.toUpperCase())}
+                          maxLength={2}
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </Campo>
+                    </div>
+
+                    {mode === "create" && contratos.length > 0 && (
+                      <label className="flex cursor-pointer items-center justify-between gap-4 rounded-[1.25rem] border border-border/70 p-4">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium">Usar como padrão</span>
+                          <span className="block text-xs text-muted-foreground">
+                            Entra nos contratos novos no lugar do padrão atual.
+                          </span>
+                        </span>
+                        <Switch
+                          checked={formData.isDefault}
+                          onCheckedChange={v => handleChange("isDefault", v)}
+                          disabled={!canUseContracts || isSaving}
+                        />
+                      </label>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2 border-t border-border/60 pt-4 sm:flex sm:justify-end">
+                      {contratos.length > 0 && (
+                        <Button type="button" variant="outline" onClick={cancelForm} disabled={isSaving}>
+                          Cancelar
+                        </Button>
+                      )}
+                      <Button
+                        type="submit"
+                        disabled={!canUseContracts || isSaving}
+                        className={cn("sm:min-w-32", contratos.length === 0 && "col-span-2")}
+                      >
+                        {isSaving && <Loader2 className="size-4 animate-spin" />}
+                        Salvar
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="modelo" forceMount className="data-[state=inactive]:hidden">
+          <ModeloContratoCard disabled={!canUseContracts} onAlteradoChange={aoMudarModelo} />
+        </TabsContent>
+      </Tabs>
+
+      <AlertDialog open={deleteId !== null} onOpenChange={open => !open && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Excluir dados de contrato?</AlertDialogTitle>
+            <AlertDialogTitle>Excluir este cadastro?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação não pode ser desfeita. Se este for o padrão, outro
-              cadastro será escolhido automaticamente.
+              Esta ação não pode ser desfeita. Se este for o padrão, outro cadastro será escolhido automaticamente.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive hover:bg-destructive/90"
-              onClick={() =>
-                deleteId && deleteMutation.mutate({ id: deleteId })
-              }
+              onClick={() => deleteId && deleteMutation.mutate({ id: deleteId })}
             >
-              {deleteMutation.isPending && (
-                <Loader2 className="size-4 animate-spin" />
-              )}{" "}
-              Excluir
+              {deleteMutation.isPending && <Loader2 className="size-4 animate-spin" />} Excluir
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

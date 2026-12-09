@@ -42,6 +42,8 @@ import AgendamentoModal from "@/components/AgendamentoModal";
 import { getRepertorioButtonClass } from "@/lib/repertorioStatus";
 import CobrancaModal from "@/components/CobrancaModal";
 import PageHeader, { SectionLabel } from "@/components/PageHeader";
+import AjusteClausulasDialog from "@/components/contrato/AjusteClausulasDialog";
+import { contratadaDoContrato, enderecoCompleto, type DadosContratoPDF } from "@/lib/contratoPdf";
 
 function formatCurrency(value: string | number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));
@@ -161,6 +163,9 @@ export default function AgendamentoDetalhe() {
   const [showCobranca, setShowCobranca] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+  const [showClausulas, setShowClausulas] = useState(false);
+  // Cláusulas do contrato deste agendamento (na 1ª geração, copia o modelo atual e guarda).
+  const clausulasParaGerar = trpc.contratos.clausulas.paraGerar.useMutation();
 
   const updateStatusMutation = trpc.agendamentos.updateStatus.useMutation({
     onMutate: async ({ status }) => {
@@ -240,17 +245,43 @@ export default function AgendamentoDetalhe() {
     updateStatusMutation.mutate({ id, status: newStatus });
   };
 
+  // Dados do contrato: os MESMOS no download e na pré-visualização (que é o próprio PDF).
+  const dadosContrato: DadosContratoPDF | null = cobranca
+    ? {
+        nomeEmpresa: "SGA App",
+        agendamento: {
+          ...data,
+          endereco: data.enderecoCerimonia,
+          valorServico: Number(data.valorServico),
+        } as any,
+        cobranca: {
+          ...cobranca,
+          valor: Number(cobranca.valor),
+          responsavel: cobranca.nomeResponsavel,
+          endereco: enderecoCompleto(cobranca),
+        },
+        contratada: contratadaDoContrato(contrato),
+      }
+    : null;
+
   const handleDownloadPDF = async () => {
-    if (!data || !cobranca) {
+    if (!data || !cobranca || !dadosContrato) {
       toast.error("Dados incompletos para gerar PDF");
       return;
     }
 
     try {
       setIsGeneratingPDF(true);
-      const { PDFRecibo } = await import("@/components/PDFRecibo");
-      const { pdf } = await import("@react-pdf/renderer");
-      
+      const [{ PDFRecibo }, { pdf }, clausulas] = await Promise.all([
+        import("@/components/PDFRecibo"),
+        import("@react-pdf/renderer"),
+        // Em modo somente leitura (assinatura vencida) a cópia não pode ser gravada:
+        // gera com as cláusulas atuais do evento/modelo, sem congelar.
+        clausulasParaGerar
+          .mutateAsync({ agendamentoId: id })
+          .catch(() => utils.contratos.clausulas.doAgendamento.fetch({ agendamentoId: id }).then(r => r.clausulas)),
+      ]);
+
       const logo = await getLogo();
       const background = await getPdfBackground();
       const criarDocumento = (tipoDocumento: "contrato" | "recibo") => (
@@ -258,27 +289,9 @@ export default function AgendamentoDetalhe() {
           tipoDocumento={tipoDocumento}
           logo={logo}
           background={background}
-          agendamento={{
-            ...data,
-            endereco: data.enderecoCerimonia,
-            valorServico: Number(data.valorServico),
-          } as any}
-          cobranca={{
-            ...cobranca,
-            valor: Number(cobranca.valor),
-            responsavel: cobranca.nomeResponsavel,
-            endereco: `${cobranca.rua}, ${cobranca.numero}${cobranca.complemento ? ` - ${cobranca.complemento}` : ""}, ${cobranca.bairro}, ${cobranca.cidade} - ${cobranca.estado}${cobranca.cep ? `, CEP: ${cobranca.cep}` : ""}`,
-          }}
-          nomeEmpresa="SGA App"
-          contratada={{
-            nome: contrato?.nomeCompleto || "",
-            cpf: contrato?.cpf || "",
-            endereco: contrato ? `${contrato.rua}, ${contrato.numero}${contrato.complemento ? ` - ${contrato.complemento}` : ""}, ${contrato.bairro}, ${contrato.cidade} - ${contrato.estado}${contrato.cep ? `, CEP: ${contrato.cep}` : ""}` : "",
-            cidadeAssinatura: contrato?.cidade ? `${contrato.cidade} - ${contrato.estado}` : "Itaúna - MG",
-            dataAssinatura: new Date(),
-            foro: contrato?.cidade ? `${contrato.cidade} - ${contrato.estado}` : "Itaúna - MG",
-          }}
-
+          {...dadosContrato}
+          contratada={{ ...dadosContrato.contratada, dataAssinatura: new Date() }}
+          clausulas={clausulas}
         />
       );
       const [contratoBlob, reciboBlob] = await Promise.all([
@@ -431,9 +444,18 @@ export default function AgendamentoDetalhe() {
                       label="Endereço" 
                       value={formatCobrancaEndereco(cobranca)} 
                     />
-                  <div className="pt-4 border-t border-border/60">
+                  <div className="flex flex-col gap-2 pt-4 border-t border-border/60 sm:flex-row">
+                    {/* Cláusulas só deste contrato (o modelo geral fica na página Contratos). */}
                     <Button
-                      className="w-full"
+                      variant="outline"
+                      className="shrink-0 whitespace-nowrap"
+                      onClick={() => setShowClausulas(true)}
+                      disabled={!canUseContracts}
+                    >
+                      <FileText className="w-3.5 h-3.5 mr-1.5" /> Ajustar Contrato
+                    </Button>
+                    <Button
+                      className="w-full whitespace-nowrap sm:w-auto sm:flex-1"
                       onClick={handleDownloadPDF}
                       disabled={isGeneratingPDF || !canUseContracts}
                     >
@@ -575,6 +597,16 @@ export default function AgendamentoDetalhe() {
           utils.dashboard.stats.invalidate();
         }}
       />
+
+      {dadosContrato && (
+        <AjusteClausulasDialog
+          agendamentoId={id}
+          open={showClausulas}
+          onOpenChange={setShowClausulas}
+          dadosPreview={dadosContrato}
+          disabled={!canUseContracts}
+        />
+      )}
     </div>
   );
 }

@@ -6,6 +6,15 @@ import type { User } from "../drizzle/schema";
 import { clearSessionCookie, issueSessionCookie } from "./_core/session";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { LIMITES_CLAUSULAS, comTitulo, ehTitulo } from "../shared/contratoClausulas";
+import {
+  getModeloClausulas,
+  salvarModeloClausulas,
+  restaurarModeloClausulas,
+  getClausulasDoAgendamento,
+  salvarClausulasDoAgendamento,
+  congelarClausulasDoAgendamento,
+} from "./db";
 import {
   createAgendamento,
   createCobranca,
@@ -666,6 +675,36 @@ const usersRouter = router({
 });
 
 // ─── Contratos Router ──────────────────────────────────────────────────────────
+const clausulasInput = z
+  .array(
+    z.object({
+      id: z.string().min(1).max(LIMITES_CLAUSULAS.id),
+      secao: z.string().max(LIMITES_CLAUSULAS.secao, "Título da seção muito longo"),
+      texto: z.string().max(LIMITES_CLAUSULAS.texto, "Texto da cláusula muito longo"),
+      ativa: z.boolean(),
+      tipo: z.literal("titulo").optional(),
+    })
+  )
+  .max(LIMITES_CLAUSULAS.quantidade + 1, "Cláusulas demais")
+  .refine(
+    cs => cs.every(c => !ehTitulo(c) || c.texto.length <= LIMITES_CLAUSULAS.titulo),
+    "Título do contrato muito longo"
+  )
+  .refine(
+    cs => cs.some(c => !ehTitulo(c) && c.ativa && c.texto.trim() !== ""),
+    "O contrato precisa de pelo menos uma cláusula ativa com texto."
+  )
+  // título sempre único e em primeiro, venha como vier
+  .transform(comTitulo);
+
+async function assertAgendamentoDoUsuario(userId: number, agendamentoId: number) {
+  const ag = await getAgendamentoById(agendamentoId);
+  if (!ag) throw new TRPCError({ code: "NOT_FOUND", message: "Agendamento não encontrado" });
+  if (ag.userId !== userId) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Você não tem permissão para este agendamento." });
+  }
+}
+
 const contratosRouter = router({
   get: protectedProcedure
     .query(async ({ ctx }) => {
@@ -755,6 +794,51 @@ const contratosRouter = router({
       }
       return await setDefaultContrato(ctx.user.id, input.id);
     }),
+
+  /** Cláusulas editáveis: um modelo por usuário + cópia por agendamento. */
+  clausulas: router({
+    modelo: protectedProcedure.query(async ({ ctx }) => getModeloClausulas(ctx.user.id)),
+
+    salvarModelo: protectedProcedure
+      .input(z.object({ clausulas: clausulasInput }))
+      .mutation(async ({ ctx, input }) => {
+        await salvarModeloClausulas(ctx.user.id, input.clausulas);
+        return getModeloClausulas(ctx.user.id);
+      }),
+
+    restaurarModelo: protectedProcedure.mutation(async ({ ctx }) => {
+      await restaurarModeloClausulas(ctx.user.id);
+      return getModeloClausulas(ctx.user.id);
+    }),
+
+    /** Cláusulas do contrato de um agendamento: a cópia dele, ou o modelo se ainda não houver. */
+    doAgendamento: protectedProcedure
+      .input(z.object({ agendamentoId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        await assertAgendamentoDoUsuario(ctx.user.id, input.agendamentoId);
+        const proprias = await getClausulasDoAgendamento(input.agendamentoId);
+        if (proprias) return { clausulas: proprias, origem: "agendamento" as const };
+        const { clausulas } = await getModeloClausulas(ctx.user.id);
+        return { clausulas, origem: "modelo" as const };
+      }),
+
+    /** Ajuste só deste agendamento. */
+    salvarDoAgendamento: protectedProcedure
+      .input(z.object({ agendamentoId: z.number(), clausulas: clausulasInput }))
+      .mutation(async ({ ctx, input }) => {
+        await assertAgendamentoDoUsuario(ctx.user.id, input.agendamentoId);
+        await salvarClausulasDoAgendamento(ctx.user.id, input.agendamentoId, input.clausulas);
+        return { clausulas: input.clausulas, origem: "agendamento" as const };
+      }),
+
+    /** Chamado ao gerar o PDF: devolve a cópia do agendamento (criando-a a partir do modelo na 1ª vez). */
+    paraGerar: protectedProcedure
+      .input(z.object({ agendamentoId: z.number() }))
+      .mutation(async ({ ctx, input }) => {
+        await assertAgendamentoDoUsuario(ctx.user.id, input.agendamentoId);
+        return congelarClausulasDoAgendamento(ctx.user.id, input.agendamentoId);
+      }),
+  }),
 });
 
 

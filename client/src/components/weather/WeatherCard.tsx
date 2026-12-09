@@ -97,8 +97,13 @@ export function WeatherIcon({ kind, isDay, className }: { kind: WeatherKind; isD
 function SmallIcon({ kind, isDay }: { kind: WeatherKind; isDay: boolean }) {
   return (
     // Metade do ícone fica para fora, acima da borda do card (como no card grande).
-    <div className="relative h-12 w-[5rem] shrink-0">
-      <WeatherIcon kind={kind} isDay={isDay} className="absolute -left-1 -top-[2.9rem] origin-top-left scale-[0.78]" />
+    // Em card estreito (< 20rem) o ícone encolhe para sobrar espaço para o texto.
+    <div className="relative h-12 w-[5rem] shrink-0 @max-[20rem]:h-10 @max-[20rem]:w-[4rem]">
+      <WeatherIcon
+        kind={kind}
+        isDay={isDay}
+        className="absolute -left-1 -top-[2.9rem] origin-top-left scale-[0.78] @max-[20rem]:-top-[2.35rem] @max-[20rem]:scale-[0.62]"
+      />
     </div>
   );
 }
@@ -160,22 +165,24 @@ function CompactWeather({ className }: { className?: string }) {
   const { data, error, reload } = useWeather();
 
   return (
-    <div className={cn("liquid-glass px-4 pt-2.5 pb-3", className)}>
+    // @container: o layout responde à largura do PRÓPRIO card (que muda conforme o dashboard),
+    // não à largura da tela.
+    <div className={cn("liquid-glass @container px-4 pt-2.5 pb-3", className)}>
       <Rain kind={data?.kind} />
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 @max-[20rem]:gap-2">
       {data ? (
         <>
           <SmallIcon kind={data.kind} isDay={data.isDay} />
-          <p className="text-[2.4rem] font-normal leading-none tabular tracking-tight">
+          <p className="shrink-0 text-[2.4rem] font-normal leading-none tabular tracking-tight @max-[20rem]:text-[2rem]">
             {data.temperature}
             <span className="align-top text-xl">°</span>
           </p>
           <div className="min-w-0 flex-1 leading-tight">
-            <p className="truncate text-sm font-medium">{data.label}</p>
+            <p className="truncate text-sm font-medium" title={data.label}>{data.label}</p>
             <p className="flex min-w-0 items-center gap-1 text-xs text-foreground/75">
               <MapPin className="size-3 shrink-0 text-terracotta-deep" />
-              <span className="truncate">{data.city}</span>
-              <span className="shrink-0 tabular text-muted-foreground">
+              <span className="truncate" title={data.city}>{data.city}</span>
+              <span className="shrink-0 whitespace-nowrap tabular text-muted-foreground">
                 · <span className={MAX_COLOR}>{data.max}°</span> / <span className={MIN_COLOR}>{data.min}°</span>
               </span>
             </p>
@@ -183,13 +190,16 @@ function CompactWeather({ className }: { className?: string }) {
               <button
                 type="button"
                 onClick={() => void reload()}
-                className="mt-0.5 flex items-center gap-1 text-[0.68rem] text-muted-foreground hover:text-foreground"
+                className="mt-0.5 flex max-w-full items-center gap-1 text-[0.68rem] text-muted-foreground hover:text-foreground"
+                title="Usar minha localização"
               >
-                <LocateFixed className="size-3" /> Usar minha localização
+                <LocateFixed className="size-3 shrink-0" />
+                <span className="truncate whitespace-nowrap">Usar minha localização</span>
               </button>
             )}
           </div>
-          <div className="liquid-pill hidden shrink-0 items-center gap-3 px-3 py-2 text-xs tabular sm:flex">
+          {/* Indicadores só quando o card tem espaço (≥ 30rem por dentro); abaixo disso ficam fora. */}
+          <div className="liquid-pill hidden shrink-0 items-center gap-3 whitespace-nowrap px-3 py-2 text-xs tabular @[30rem]:flex">
             <span className="flex items-center gap-1" title="Sensação térmica">
               <Thermometer className="size-3.5 text-terracotta-deep" /> {data.apparent}°
             </span>

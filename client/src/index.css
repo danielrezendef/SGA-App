@@ -542,4 +542,16 @@
   .page-enter {
     animation: fadeInUp 0.3s ease-out;
   }
+
+  /* Etiquetas de valor do gráfico anual: surgem quando a linha termina de ser desenhada (~1,4s). */
+  @keyframes chartTagsIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .chart-tags-in {
+    animation: chartTagsIn 0.45s ease-out 1.15s both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chart-tags-in { animation: none; }
+  }
 }

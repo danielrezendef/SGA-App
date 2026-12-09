@@ -23,7 +23,6 @@ import {
   Calendar,
   Clock,
   MapPin,
-  Eye,
   Pencil,
   Trash2,
   ChevronLeft,
@@ -44,6 +43,12 @@ import PageHeader from "@/components/PageHeader";
 function formatCurrency(value: string | number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));
 }
+
+/**
+ * Agendamentos concluídos aparecem "apagados", como algo desabilitado: mais claros,
+ * clareando um pouco menos ao passar o mouse/focar (continuam clicáveis).
+ */
+const CONCLUIDO_APAGADO = "opacity-55 hover:opacity-80 focus-visible:opacity-80 focus-within:opacity-80";
 
 export default function Agendamentos() {
   const [, navigate] = useLocation();
@@ -167,23 +172,29 @@ export default function Agendamentos() {
       {/* Filters */}
       <Card className="gap-0 rounded-[1.5rem] py-0">
         <CardContent className="p-2.5">
-          <div className="flex flex-col sm:flex-row gap-3">
+          {/*
+            Responsivo: a busca só divide a linha com os filtros a partir de xl (com o menu lateral
+            aberto, abaixo disso ela era espremida até sumir e o status passava por cima da lupa).
+            - celular: busca; status (largura toda); datas lado a lado
+            - lg: busca; status | data inicial | data final | limpar
+            - xl: tudo numa linha só
+          */}
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
             {/* Search */}
-            <div className="flex gap-2 flex-1">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Buscar por descrição do agendamento..."
-                  value={search}
-                  onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                  className="pl-9"
-                />
-              </div>
+            <div className="relative min-w-0 xl:flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                placeholder="Buscar por descrição do agendamento..."
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                className="pl-9"
+              />
             </div>
 
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:flex xl:shrink-0 xl:items-center">
             {/* Status */}
             <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
-              <SelectTrigger className="w-full sm:w-44">
+              <SelectTrigger className="col-span-2 w-full lg:col-span-1 xl:w-44">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -196,28 +207,34 @@ export default function Agendamentos() {
             </Select>
 
             {/* Date range */}
-            <div className="flex gap-2">
-              <Input
-                type="date"
-                value={dataInicio}
-                onChange={(e) => { setDataInicio(e.target.value); setPage(1); }}
-                className="w-full sm:w-40"
-                title="Data inicial"
-              />
-              <Input
-                type="date"
-                value={dataFim}
-                onChange={(e) => { setDataFim(e.target.value); setPage(1); }}
-                className="w-full sm:w-40"
-                title="Data final"
-              />
-            </div>
+            <Input
+              type="date"
+              value={dataInicio}
+              onChange={(e) => { setDataInicio(e.target.value); setPage(1); }}
+              className="w-full min-w-0 xl:w-40"
+              title="Data inicial"
+            />
+            <Input
+              type="date"
+              value={dataFim}
+              onChange={(e) => { setDataFim(e.target.value); setPage(1); }}
+              className="w-full min-w-0 xl:w-40"
+              title="Data final"
+            />
 
             {hasFilters && (
-              <Button variant="ghost" size="icon" onClick={clearFilters} title="Limpar filtros">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={clearFilters}
+                title="Limpar filtros"
+                aria-label="Limpar filtros"
+                className="col-span-2 shrink-0 justify-self-end lg:col-span-1"
+              >
                 <X className="w-4 h-4" />
               </Button>
             )}
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -249,22 +266,37 @@ export default function Agendamentos() {
                     <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Data & Hora</th>
                     <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4 hidden xl:table-cell">Local</th>
                     <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Valor</th>
-                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Status</th>
-                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Repertório</th>
-                    <th className="eyebrow text-left text-[0.62rem] px-3 xl:px-5 py-4">Ações</th>
+                    <th className="eyebrow text-center text-[0.62rem] px-3 xl:px-5 py-4">Repertório</th>
+                    <th className="eyebrow text-center text-[0.62rem] px-3 xl:px-5 py-4">Ações</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data?.items.map((ag) => (
+                    // A linha inteira abre o agendamento (substitui o antigo botão "Visualizar").
+                    // Os botões da linha param o clique para não abrir junto.
                     <tr
                       key={ag.id}
-                      className="border-b border-border/50 last:border-0 hover:bg-linen/70 dark:hover:bg-muted/40 transition-colors group"
+                      onClick={() => navigate(`/agendamentos/${ag.id}`)}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          navigate(`/agendamentos/${ag.id}`);
+                        }
+                      }}
+                      tabIndex={0}
+                      title="Abrir agendamento"
+                      className={`group cursor-pointer border-b border-border/50 last:border-0 transition-[background-color,opacity] ${ag.status === "concluido" ? CONCLUIDO_APAGADO : ""} hover:bg-linen/70 focus-visible:bg-linen/70 focus-visible:outline-none dark:hover:bg-muted/40 dark:focus-visible:bg-muted/40`}
                     >
-                      <td className="px-3 xl:px-5 py-3.5">
+                      {/*
+                        Nome quebra em quantas linhas precisar, com largura mínima só onde cabe com folga
+                        (contas com o menu lateral aberto): lg ~320px livres, xl ~300px, 2xl ~430px.
+                        O texto "Repertório" no botão só aparece a partir de 2xl.
+                      */}
+                      <td className="min-w-[160px] px-3 xl:min-w-[240px] xl:px-5 2xl:min-w-[260px] py-3.5">
                         <div>
                           <div className="flex items-center gap-3">
                             <div>
-                              <p className="font-medium text-sm line-clamp-2 break-words" title={ag.descricao}>{ag.descricao}</p>
+                              <p className={`font-medium text-sm break-words ${getStatusAccentClass(ag.status)}`}>{ag.descricao}</p>
                               <p className="text-[0.7rem] tracking-wider text-muted-foreground mt-0.5 tabular">#{ag.id}</p>
                             </div>
                           </div>
@@ -282,45 +314,39 @@ export default function Agendamentos() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-3 xl:px-5 py-3.5 max-w-[200px] hidden xl:table-cell">
-                        <span className="text-sm text-muted-foreground truncate block" title={ag.enderecoCerimonia}>
+                      {/*
+                        O limite fica no span: max-width em <td> é ignorado pela tabela, e o texto sem quebra
+                        (truncate) fazia a coluna Local exigir o endereço inteiro, espremendo o nome do agendamento.
+                      */}
+                      <td className="px-3 xl:px-5 py-3.5 hidden xl:table-cell">
+                        <span className="block max-w-[180px] truncate text-sm text-muted-foreground 2xl:max-w-[260px]" title={ag.enderecoCerimonia}>
                           {ag.enderecoCerimonia}
                         </span>
                       </td>
                       <td className="px-3 xl:px-5 py-3.5">
                         <span className="text-sm font-medium tabular whitespace-nowrap">{formatCurrency(ag.valorServico)}</span>
                       </td>
-                      <td className="px-3 xl:px-5 py-3.5">
-                        <StatusBadge status={ag.status} />
-                      </td>
-                      <td className="px-3 xl:px-5 py-3.5">
+                      <td className="px-3 text-center xl:px-5 py-3.5">
                         <Button
                           variant="outline"
                           size="sm"
-                          className={`h-8 px-2.5 xl:px-3 ${getRepertorioButtonClass(ag.repertorioStatus)}`}
+                          className={`h-8 px-2.5 2xl:px-3 ${getRepertorioButtonClass(ag.repertorioStatus)}`}
                           title="Repertório"
-                          onClick={() => navigate(`/agendamentos/${ag.id}/repertorio`)}
+                          onClick={(e) => { e.stopPropagation(); navigate(`/agendamentos/${ag.id}/repertorio`); }}
                         >
-                          <ListMusic className="w-3.5 h-3.5 xl:mr-1.5" /> <span className="hidden xl:inline">Repertório</span>
+                          <ListMusic className="w-3.5 h-3.5 2xl:mr-1.5" /> <span className="hidden 2xl:inline">Repertório</span>
                         </Button>
                       </td>
                       <td className="px-3 xl:px-5 py-3.5">
-                        <div className="flex items-center justify-start gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {/* Some até passar o mouse; em telas de toque (tablet) não existe hover, então fica sempre visível. */}
+                        <div className="flex items-center justify-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                           <Button
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
-                            onClick={() => navigate(`/agendamentos/${ag.id}`)}
-                            title="Visualizar"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => setEditItem(ag)}
+                            onClick={(e) => { e.stopPropagation(); setEditItem(ag); }}
                             title="Editar"
+                            aria-label="Editar"
                           >
                             <Pencil className="w-4 h-4" />
                           </Button>
@@ -328,8 +354,9 @@ export default function Agendamentos() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => setDeleteId(ag.id)}
+                            onClick={(e) => { e.stopPropagation(); setDeleteId(ag.id); }}
                             title="Excluir"
+                            aria-label="Excluir"
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>
@@ -344,43 +371,52 @@ export default function Agendamentos() {
             {/* Mobile cards */}
             <div className="lg:hidden divide-y divide-border/60">
               {data?.items.map((ag) => (
+                // Card inteiro abre o agendamento (no lugar do antigo botão "Ver").
                 <div
                   key={ag.id}
-                  className="p-4 transition-colors"
+                  onClick={() => navigate(`/agendamentos/${ag.id}`)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      navigate(`/agendamentos/${ag.id}`);
+                    }
+                  }}
+                  tabIndex={0}
+                  className={`cursor-pointer p-4 transition-[background-color,opacity] ${ag.status === "concluido" ? CONCLUIDO_APAGADO : ""} hover:bg-linen/70 focus-visible:bg-linen/70 focus-visible:outline-none active:bg-linen/70 dark:hover:bg-muted/40 dark:focus-visible:bg-muted/40 dark:active:bg-muted/40`}
                 >
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className={`font-medium text-[0.95rem] ${getStatusAccentClass(ag.status)}`}>{ag.descricao}</p>
+                      <p className={`font-medium text-[0.95rem] break-words ${getStatusAccentClass(ag.status)}`}>{ag.descricao}</p>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
-                        <span className="text-xs text-muted-foreground flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
+                        <span className="text-xs text-muted-foreground flex items-center gap-1 whitespace-nowrap">
+                          <Calendar className="w-3 h-3 shrink-0" />
                           {formatDateSafe(ag.dataEvento)}
                         </span>
-                        <span className="text-xs text-muted-foreground flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
+                        <span className="text-xs text-muted-foreground flex items-center gap-1 whitespace-nowrap tabular">
+                          <Clock className="w-3 h-3 shrink-0" />
                           {ag.horario?.slice(0, 5)}
                         </span>
-                        <span className="text-xs font-medium text-terracotta-deep">{formatCurrency(ag.valorServico)}</span>
+                        <span className="text-xs font-medium text-terracotta-deep whitespace-nowrap">{formatCurrency(ag.valorServico)}</span>
                       </div>
                     </div>
-                    <StatusBadge status={ag.status} />
+                    <div className="shrink-0">
+                      <StatusBadge status={ag.status} />
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-3">
-                    <Button variant="outline" size="sm" className={`h-8 flex-1 ${getRepertorioButtonClass(ag.repertorioStatus)}`} onClick={() => navigate(`/agendamentos/${ag.id}/repertorio`)}>
+                    <Button variant="outline" size="sm" className={`h-8 flex-1 ${getRepertorioButtonClass(ag.repertorioStatus)}`} onClick={(e) => { e.stopPropagation(); navigate(`/agendamentos/${ag.id}/repertorio`); }}>
                       <ListMusic className="w-3.5 h-3.5 mr-1.5" /> Repertório
                     </Button>
-                    <Button variant="outline" size="sm" className="h-8 flex-1" onClick={() => navigate(`/agendamentos/${ag.id}`)}>
-                      <Eye className="w-3.5 h-3.5 mr-1.5" /> Ver
-                    </Button>
-                    <Button variant="outline" size="sm" className="h-8 flex-1" onClick={() => setEditItem(ag)}>
+                    <Button variant="outline" size="sm" className="h-8 flex-1" onClick={(e) => { e.stopPropagation(); setEditItem(ag); }}>
                       <Pencil className="w-3.5 h-3.5 mr-1.5" /> Editar
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-8 w-8 text-destructive hover:bg-destructive/10"
-                      onClick={() => setDeleteId(ag.id)}
+                      onClick={(e) => { e.stopPropagation(); setDeleteId(ag.id); }}
                       title="Excluir"
+                      aria-label="Excluir"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>

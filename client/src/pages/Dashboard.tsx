@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAppAuth } from "@/contexts/AuthContext";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Clock,
   MapPin,
@@ -36,6 +37,38 @@ function greetingFor(date: Date) {
   if (h < 12) return "Bom dia";
   if (h < 18) return "Boa tarde";
   return "Boa noite";
+}
+
+/** Período do card de resumo do topo. */
+type Periodo = "mes" | "ano" | "geral";
+const PERIODOS: { value: Periodo; label: string }[] = [
+  { value: "mes", label: "Este mês" },
+  { value: "ano", label: "Este ano" },
+  { value: "geral", label: "Geral" },
+];
+
+/** Botões Este mês / Este ano / Geral — mesmo estilo dos botões Quantidade / Valor do gráfico anual. */
+function PeriodoToggle({ value, onChange, label }: { value: Periodo; onChange: (p: Periodo) => void; label: string }) {
+  return (
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      value={value}
+      onValueChange={v => v && onChange(v as Periodo)}
+      aria-label={label}
+    >
+      {PERIODOS.map(p => (
+        <ToggleGroupItem
+          key={p.value}
+          value={p.value}
+          className="whitespace-nowrap px-3 text-xs data-[state=on]:bg-terracotta/15 data-[state=on]:text-terracotta-deep"
+        >
+          {p.label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
 }
 
 const STATUS_INFO: Record<string, { label: string }> = {
@@ -98,13 +131,39 @@ export default function Dashboard() {
   }, [stats]);
 
   const totalStatus = Object.values(statusCounts).reduce((a, b) => a + b, 0);
-  const valorConfirmado = stats?.valorConfirmado ?? 0;
-  const valorOrcamento = stats?.valorOrcamento ?? 0;
-  const valorAReceberMes = stats?.valorAReceberMes ?? 0;
-  const pipeline = valorConfirmado + valorOrcamento;
-  const confirmadoPct = pipeline > 0 ? Math.round((valorConfirmado / pipeline) * 100) : 0;
-  const totalMes = stats?.totalMes ?? 0;
-  const totalAno = stats?.totalAno ?? 0;
+
+  const vazio = { total: 0, porStatus: {} as Record<string, number>, valorAReceber: 0, valorOrcamento: 0 };
+  const resumoMes = stats?.periodos?.mes ?? vazio;
+  const resumoAno = stats?.periodos?.ano ?? vazio;
+  const resumoGeral = stats?.periodos?.geral ?? vazio;
+  const resumoDo = (p: Periodo) => (p === "mes" ? resumoMes : p === "ano" ? resumoAno : resumoGeral);
+  /** "Dezembro" / "2026" / null (geral) — complemento dos títulos por período. */
+  const nomeDoPeriodo = (p: Periodo) =>
+    p === "mes" ? format(now, "MMMM", { locale: ptBR }) : p === "ano" ? String(now.getFullYear()) : null;
+
+  // Card Financeiro: a receber e em orçamento do período escolhido (Valor do Serviço).
+  const [periodoFin, setPeriodoFin] = useState<Periodo>("mes");
+  const fin = resumoDo(periodoFin);
+  const pipeline = fin.valorAReceber + fin.valorOrcamento;
+  const confirmadoPct = pipeline > 0 ? Math.round((fin.valorAReceber / pipeline) * 100) : 0;
+
+  // Card Agendamentos: tudo (anel, total e status) referente ao período escolhido.
+  const [periodo, setPeriodo] = useState<Periodo>("mes");
+  const resumo = resumoDo(periodo);
+  // Anel: fatia do período dentro do período maior (mês no ano, ano no geral); Geral = cheio.
+  const anel =
+    periodo === "mes"
+      ? resumoAno.total > 0 ? resumoMes.total / resumoAno.total : 0
+      : periodo === "ano"
+        ? resumoGeral.total > 0 ? resumoAno.total / resumoGeral.total : 0
+        : resumoGeral.total > 0 ? 1 : 0;
+  const resumoTitulo = nomeDoPeriodo(periodo) ?? "No total";
+  const resumoComparacao =
+    periodo === "mes"
+      ? { valor: resumoAno.total, texto: "no ano" }
+      : periodo === "ano"
+        ? { valor: resumoGeral.total, texto: "no total" }
+        : { valor: resumoAno.total, texto: "neste ano" };
 
   if (isLoading) {
     return (
@@ -141,40 +200,39 @@ export default function Dashboard() {
             <WeatherCard compact className="w-full" />
           </div>
         </div>
-        {/* Cartão escuro: este mês */}
+        {/* Cartão de resumo: mês / ano / geral (anel, total e status do período escolhido) */}
         <div
           data-reveal className="surface-ink dash-in dash-lift relative flex flex-col justify-between gap-5 overflow-hidden rounded-[1.75rem] p-6"
           style={enterStyle(200)}
         >
-          <div data-reveal className="dash-pop flex items-start justify-between">
-            <p className="eyebrow text-ink/75">Este mês</p>
-            <button
-              type="button"
-              onClick={() => navigate("/calendario")}
-              className="flex size-8 items-center justify-center rounded-full bg-ink/8 text-ink/80 transition-colors hover:bg-ink/15 hover:text-ink"
-              aria-label="Abrir calendário"
-            >
-              <ArrowUpRight className="h-4 w-4" />
-            </button>
+          <div data-reveal className="dash-pop space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <SectionLabel className="text-ink/75">Agendamentos</SectionLabel>
+              <button
+                type="button"
+                onClick={() => navigate("/calendario")}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink/8 text-ink/80 transition-colors hover:bg-ink/15 hover:text-ink"
+                aria-label="Abrir calendário"
+              >
+                <ArrowUpRight className="h-4 w-4" />
+              </button>
+            </div>
+            <PeriodoToggle value={periodo} onChange={setPeriodo} label="Período dos agendamentos" />
           </div>
 
           <div className="relative flex items-center gap-4">
             <div data-reveal className="dash-pop relative size-32 shrink-0">
-              <RingGauge
-                value={totalAno > 0 ? totalMes / totalAno : 0}
-                delay={100}
-                className="absolute inset-0 size-full"
-              />
+              <RingGauge value={anel} delay={100} className="absolute inset-0 size-full" />
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <AnimatedNumber value={totalMes} delay={100} format={fmtInt} className="text-5xl font-normal leading-none" />
+                <AnimatedNumber value={resumo.total} delay={100} format={fmtInt} className="text-5xl font-normal leading-none" />
                 <span className="mt-1 text-[0.6rem] uppercase tracking-[0.12em] text-ink/65">eventos</span>
               </div>
             </div>
             <div data-reveal className="dash-pop min-w-0 space-y-1">
-              <p className="text-sm text-ink/75">Agendamentos em</p>
-              <p className="font-display text-2xl font-semibold capitalize">{format(now, "MMMM", { locale: ptBR })}</p>
+              <p className="text-sm text-ink/75">{periodo === "geral" ? "Agendamentos" : "Agendamentos em"}</p>
+              <p className="font-display text-2xl font-semibold capitalize">{resumoTitulo}</p>
               <p className="text-xs text-ink/60">
-                <AnimatedNumber value={totalAno} delay={100} format={fmtInt} /> no ano
+                <AnimatedNumber value={resumoComparacao.valor} delay={100} format={fmtInt} /> {resumoComparacao.texto}
               </p>
             </div>
           </div>
@@ -183,7 +241,7 @@ export default function Dashboard() {
             {(["orcamento", "confirmado", "concluido"] as const).map(status => (
               <div key={status} data-reveal className="dash-pop px-3 first:pl-0">
                 <AnimatedNumber
-                  value={statusCounts[status] ?? 0}
+                  value={resumo.porStatus[status] ?? 0}
                   delay={100}
                   format={fmtInt}
                   className="block text-2xl font-normal leading-none"
@@ -239,11 +297,12 @@ export default function Dashboard() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[0.95rem] font-medium">{ev.descricao}</p>
                       <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1 tabular">
-                          <Clock className="h-3 w-3" />
+                        {/* Horário nunca encolhe; quem cede espaço é o endereço (com reticências). */}
+                        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap tabular">
+                          <Clock className="h-3 w-3 shrink-0" />
                           {ev.horario?.slice(0, 5)}
                         </span>
-                        <span className="flex min-w-0 items-center gap-1">
+                        <span className="flex min-w-0 flex-1 items-center gap-1" title={ev.enderecoCerimonia}>
                           <MapPin className="h-3 w-3 shrink-0" />
                           <span className="truncate">{ev.enderecoCerimonia}</span>
                         </span>
@@ -261,7 +320,7 @@ export default function Dashboard() {
                       <ListMusic className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Repertório</span>
                     </Button>
-                    <div className="hidden sm:block">
+                    <div className="hidden shrink-0 sm:block">
                       <StatusBadge status={ev.status} />
                     </div>
                   </div>
@@ -279,26 +338,28 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
         {/* Financeiro */}
         <Card data-reveal className="dash-in dash-lift justify-between gap-4 p-5" style={enterStyle(360)}>
-          <div data-reveal className="dash-pop flex items-start justify-between">
-            <SectionLabel>Financeiro</SectionLabel>
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-terracotta" /> Atualizado
-            </span>
+          <div data-reveal className="dash-pop space-y-3">
+            <div className="flex items-start justify-between">
+              <SectionLabel>Financeiro</SectionLabel>
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="size-1.5 rounded-full bg-terracotta" /> Atualizado
+              </span>
+            </div>
+            <PeriodoToggle value={periodoFin} onChange={setPeriodoFin} label="Período do financeiro" />
           </div>
           <div data-reveal className="dash-pop">
-            <p className="text-sm text-muted-foreground">A receber</p>
-            <p className={`mt-1 text-[2.1rem] font-normal leading-tight tabular tracking-tight ${getStatusAccentClass("confirmado")}`}>
-              <AnimatedNumber value={valorConfirmado} delay={100} duration={1600} format={formatCurrency} />
+            {/* A receber = Valor do Serviço dos confirmados do período escolhido. */}
+            <p className="text-sm text-muted-foreground">
+              {nomeDoPeriodo(periodoFin) ? (
+                <>
+                  A receber em <span className="capitalize">{nomeDoPeriodo(periodoFin)}</span>
+                </>
+              ) : (
+                "A receber no total"
+              )}
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              <AnimatedNumber
-                value={valorAReceberMes}
-                delay={150}
-                duration={1600}
-                format={formatCurrency}
-                className="font-medium text-foreground tabular"
-              />{" "}
-              em <span className="capitalize">{format(now, "MMMM", { locale: ptBR })}</span>
+            <p className={`mt-1 text-[2.1rem] font-normal leading-tight tabular tracking-tight ${getStatusAccentClass("confirmado")}`}>
+              <AnimatedNumber value={fin.valorAReceber} delay={100} duration={1600} format={formatCurrency} />
             </p>
           </div>
           <div data-reveal className="dash-pop space-y-3">
@@ -307,7 +368,7 @@ export default function Dashboard() {
               <div>
                 <p className="eyebrow text-[0.6rem]">Em orçamento</p>
                 <p className={`mt-1 text-xl font-normal tabular ${getStatusAccentClass("orcamento")}`}>
-                  <AnimatedNumber value={valorOrcamento} delay={200} duration={1600} format={formatCurrency} />
+                  <AnimatedNumber value={fin.valorOrcamento} delay={200} duration={1600} format={formatCurrency} />
                 </p>
               </div>
               <p className="text-right text-xs text-muted-foreground">

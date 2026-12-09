@@ -12,8 +12,19 @@ import { ptBR } from "date-fns/locale";
 import { formatDateSafe } from "@shared/dateUtils";
 import { resolveDocumentLogo } from "@/lib/documentLogo";
 import { PDF_COLORS as C, pdfBackgroundStyle, pdfStatusColors } from "@/lib/pdfTheme";
+import {
+  CLAUSULAS_PADRAO,
+  TITULO_PADRAO,
+  clausulasNumeradas,
+  tituloDoContrato,
+  tituloNaFrase,
+  montarValoresCampos,
+  trechosDaClausula,
+  type ClausulaContrato,
+  type ValoresCamposContrato,
+} from "@shared/contratoClausulas";
 
-interface PDFReciboProps {
+export interface PDFReciboProps {
   logo?: string | null;
   /** Fundo suave do app (só no recibo; o contrato fica como está). */
   background?: string | null;
@@ -47,7 +58,8 @@ interface PDFReciboProps {
     foro: string;
     dataAssinatura?: Date;
   };
-  
+  /** Cláusulas do contrato (cópia do agendamento ou modelo). Sem elas, as cláusulas padrão. */
+  clausulas?: ClausulaContrato[];
 }
 
 const styles = StyleSheet.create({
@@ -302,9 +314,29 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
   cobranca,
   nomeEmpresa,
   contratada,
+  clausulas,
 }) => {
   const dataEmissao = new Date();
   const dataAssinatura = contratada.dataAssinatura || cobranca.createdAt || new Date();
+
+  // Valores dos campos automáticos ({valor}, {data_evento}, ...) usados nas cláusulas.
+  const valoresCampos: ValoresCamposContrato = montarValoresCampos({
+    contratante: cobranca.responsavel,
+    cpfContratante: cobranca.cpf,
+    enderecoContratante: cobranca.endereco,
+    contratada: contratada.nome,
+    evento: agendamento.descricao,
+    dataEvento: formatDateSafe(agendamento.dataEvento, "dd/MM/yyyy"),
+    horario: agendamento.horario,
+    local: agendamento.endereco,
+    valor: cobranca.valor,
+    formaPagamento: cobranca.formaPagamento,
+    condicaoPagamento: cobranca.condicaoPagamento,
+    foro: contratada.foro,
+  });
+  const clausulasDoContrato = clausulasNumeradas(clausulas ?? CLAUSULAS_PADRAO);
+  // Título do modelo; o padrão mantém a quebra de linha original.
+  const tituloContrato = tituloDoContrato(clausulas);
 
   return (
     <Document>
@@ -416,7 +448,9 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
         <>
           <Page size="A4" style={styles.contractPage}>
         <Text style={styles.contractTitle}>
-          CONTRATO DE PRESTAÇÃO DE{"\n"}SERVIÇOS MUSICAIS
+          {tituloContrato === TITULO_PADRAO
+            ? "CONTRATO DE PRESTAÇÃO DE\nSERVIÇOS MUSICAIS"
+            : tituloContrato.toUpperCase()}
         </Text>
 
         <Text style={styles.contractSectionTitle}>
@@ -438,122 +472,64 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
         </Text>
 
         <Text style={styles.paragraph}>
-          As partes acima identificadas têm, entre si, justo e acertado o presente
-          Contrato de Prestação de Serviços Musicais, que se regerá pelas cláusulas
-          seguintes e pelas condições descritas neste instrumento.
+          As partes acima identificadas têm, entre si, justo e acertado o presente{" "}
+          {tituloNaFrase(tituloContrato)}, que se regerá pelas cláusulas seguintes e pelas condições
+          descritas neste instrumento.
         </Text>
 
-        <Text style={styles.contractSectionTitle}>DO OBJETO DO CONTRATO</Text>
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 1ª.</Text> O presente contrato tem como
-          objeto a prestação de serviços musicais no evento{" "}
-          <Text style={styles.bold}>
-            {agendamento.descricao}
+        {/* Cláusulas editáveis (modelo do usuário ou cópia do agendamento), numeradas na ordem. */}
+        {clausulasDoContrato.map(clausula => (
+          <View key={clausula.id}>
+            {clausula.secao.trim() !== "" && (
+              <Text style={styles.contractSectionTitle} minPresenceAhead={40}>
+                {clausula.secao.trim()}
+              </Text>
+            )}
+            <Text style={styles.clause}>
+              <Text style={styles.bold}>CLÁUSULA {clausula.numero}.</Text>{" "}
+              {trechosDaClausula(clausula.texto.trim()).map((trecho, i) =>
+                trecho.tipo === "campo" ? (
+                  <Text key={i} style={styles.bold}>
+                    {valoresCampos[trecho.chave]}
+                  </Text>
+                ) : (
+                  trecho.valor
+                )
+              )}
+            </Text>
+          </View>
+        ))}
+
+        {/* Data, assinaturas e nota ficam juntas (não quebram entre páginas). */}
+        <View wrap={false}>
+          <Text style={styles.dateText}>
+            {contratada.cidadeAssinatura},{" "}
+            {format(new Date(dataAssinatura), "dd 'de' MMMM 'de' yyyy", {
+              locale: ptBR,
+            })}
+            .
           </Text>
-          , por parte da CONTRATADA à CONTRATANTE, no evento a ser realizado no dia{" "}
-          <Text style={styles.bold}>
-            {formatDateSafe(agendamento.dataEvento, "dd/MM/yyyy")}
-          </Text>
-          .
-        </Text>
 
-        <Text style={styles.contractSectionTitle}>DAS OBRIGAÇÕES DA CONTRATANTE</Text>
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 2ª.</Text> Assume a CONTRATANTE os riscos
-          sobre a execução do evento, responsabilizando-se por eventuais danos que
-          surgirem decorrentes da realização do mesmo.
-        </Text>
+          <View style={styles.signaturesContainer}>
+            <View style={styles.signatureRow}>
+              <View style={styles.signatureBlock}>
+                <View style={styles.signatureLine} />
+                <Text style={styles.signatureName}>{cobranca.responsavel}</Text>
+                <Text style={styles.signatureRole}>CONTRATANTE</Text>
+              </View>
 
-        <Text style={styles.contractSectionTitle}>DO PAGAMENTO</Text>
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 3ª.</Text> A CONTRATANTE pagará à
-          CONTRATADA a quantia de{" "}
-          <Text style={styles.bold}>{formatCurrency(cobranca.valor)}</Text> em razão da
-          prestação dos serviços musicais. Este pagamento será realizado em{" "}
-          <Text style={styles.bold}>{cobranca.condicaoPagamento}</Text>, por meio de{" "}
-          <Text style={styles.bold}>{cobranca.formaPagamento}</Text>.
-        </Text>
-
-        <Text style={styles.contractSectionTitle}>DO EVENTO</Text>
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 4ª.</Text> O evento se realizará em{" "}
-          <Text style={styles.bold}>{agendamento.endereco}</Text>, às{" "}
-          <Text style={styles.bold}>{agendamento.horario}</Text> horas do dia{" "}
-          <Text style={styles.bold}>
-            {formatDateSafe(agendamento.dataEvento, "dd/MM/yyyy")}
-          </Text>
-          , devendo a CONTRATADA comparecer ao local com 1 (uma) hora de antecedência
-          para a execução das atividades previstas neste instrumento.
-        </Text>
-
-        <Text style={styles.contractSectionTitle}>DOS EQUIPAMENTOS</Text>
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 5ª.</Text> A CONTRATADA fornecerá todo
-          equipamento de som necessário para a realização da apresentação musical,
-          comprometendo-se a CONTRATANTE a respeitar as condições fundamentais para o
-          bom funcionamento dos equipamentos, tais como energia elétrica no local e
-          acesso ao local antes do horário para montagem dos mesmos.
-        </Text>
-      </Page>
-
-      {/* CONTRATO - PÁGINA 2 */}
-      <Page size="A4" style={styles.contractPage}>
-        <Text style={styles.contractSectionTitle}>DA RESCISÃO</Text>
-
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 6ª.</Text> O presente contrato será
-          rescindido caso uma das partes descumpra o pactuado nas cláusulas deste
-          instrumento.
-        </Text>
-
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 7ª.</Text> Caso ocorra algum impedimento à
-          realização da cerimônia, ligado a caso fortuito ou força maior, as partes
-          deverão pactuar outra data, devendo tal ajuste ser feito por escrito e
-          endereçado exclusivamente à CONTRATADA.
-        </Text>
-
-        <Text style={styles.contractSectionTitle}>DA MULTA</Text>
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 8ª.</Text> A parte que der causa à
-          rescisão do presente pagará multa de 50% (cinquenta por cento) do valor total
-          do contrato.
-        </Text>
-
-        <Text style={styles.contractSectionTitle}>DO FORO</Text>
-        <Text style={styles.clause}>
-          <Text style={styles.bold}>CLÁUSULA 9ª.</Text> Para dirimir quaisquer
-          controvérsias oriundas do presente contrato, as partes elegem o foro da
-          comarca de <Text style={styles.bold}>{contratada.foro}</Text>.
-        </Text>
-      
-        <Text style={styles.dateText}>
-          {contratada.cidadeAssinatura},{" "}
-          {format(new Date(dataAssinatura), "dd 'de' MMMM 'de' yyyy", {
-            locale: ptBR,
-          })}
-          .
-        </Text>
-
-        <View style={styles.signaturesContainer}>
-          <View style={styles.signatureRow}>
-            <View style={styles.signatureBlock}>
-              <View style={styles.signatureLine} />
-              <Text style={styles.signatureName}>{cobranca.responsavel}</Text>
-              <Text style={styles.signatureRole}>CONTRATANTE</Text>
-            </View>
-
-            <View style={styles.signatureBlock}>
-              <View style={styles.signatureLine} />
-              <Text style={styles.signatureName}>{contratada.nome}</Text>
-              <Text style={styles.signatureRole}>CONTRATADA</Text>
+              <View style={styles.signatureBlock}>
+                <View style={styles.signatureLine} />
+                <Text style={styles.signatureName}>{contratada.nome}</Text>
+                <Text style={styles.signatureRole}>CONTRATADA</Text>
+              </View>
             </View>
           </View>
+          <Text style={styles.footerNoteTitle}>Nota</Text>
+          <Text style={styles.footerNote}>
+            Este contrato rege-se pelo disposto nos artigos 593 a 609 do Código Civil.
+          </Text>
         </View>
-        <Text style={styles.footerNoteTitle}>Nota</Text>
-        <Text style={styles.footerNote}>
-          Este contrato rege-se pelo disposto nos artigos 593 a 609 do Código Civil.
-        </Text>
           </Page>
         </>
       )}

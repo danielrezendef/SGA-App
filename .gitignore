@@ -109,3 +109,6 @@ temp/
 # Webdev artifacts (checkpoint zips, migrations, etc.)
 .webdev/
 .nvmrc
+
+# Dumps de banco (dados reais de clientes)
+backups/

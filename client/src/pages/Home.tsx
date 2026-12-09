@@ -52,10 +52,10 @@ export default function Home() {
   return (
     <div className="app-backdrop min-h-screen text-foreground">
       <header className="sticky top-0 z-40 px-3 pt-3">
-        <div className="dock-glass mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-6 rounded-full px-4 py-2 sm:px-5">
+        <div className="dock-glass mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 rounded-full px-4 py-2 sm:px-5 md:gap-4 lg:gap-6">
           <Link
             href="/"
-            className="flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Página inicial do SGA App"
           >
             <img
@@ -65,7 +65,7 @@ export default function Home() {
             />
           </Link>
 
-          <nav className="hidden items-center gap-8 text-[0.68rem] font-medium uppercase tracking-[0.2em] text-muted-foreground md:flex" aria-label="Navegação principal">
+          <nav className="hidden items-center gap-5 whitespace-nowrap text-[0.68rem] font-medium uppercase tracking-[0.14em] text-muted-foreground md:flex lg:gap-8 lg:tracking-[0.2em]" aria-label="Navegação principal">
             <a href="#recursos" className="transition-colors hover:text-foreground">
               Recursos
             </a>
@@ -79,10 +79,11 @@ export default function Home() {
 
           <Link
             href={user ? "/dashboard" : "/login"}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-medium text-white transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-paper dark:text-ink"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-sm font-medium text-white transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-paper dark:text-ink"
           >
-            <span className="hidden sm:inline">{user ? "Ir ao painel" : "Acessar o SGA App"}</span>
-            <span className="sm:hidden">{user ? "Painel" : "Entrar"}</span>
+            {/* Rótulo completo só a partir de lg: entre md e lg o menu divide o espaço com o botão. */}
+            <span className="hidden lg:inline">{user ? "Ir ao painel" : "Acessar o SGA App"}</span>
+            <span className="lg:hidden">{user ? "Painel" : "Entrar"}</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>

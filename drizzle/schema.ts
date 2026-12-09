@@ -10,7 +10,9 @@ import {
   decimal,
   date,
   time,
+  json,
 } from "drizzle-orm/mysql-core";
+import type { ClausulaContrato } from "../shared/contratoClausulas";
 
 // ─── Users ────────────────────────────────────────────────────────────────────
 export const users = mysqlTable("users", {
@@ -203,6 +205,32 @@ export const contratos = mysqlTable("contratos", {
 
 export type Contrato = typeof contratos.$inferSelect;
 export type InsertContrato = typeof contratos.$inferInsert;
+
+// ─── Cláusulas do contrato ────────────────────────────────────────────────────
+/** Modelo de cláusulas do usuário (um por usuário). Sem linha aqui = cláusulas padrão. */
+export const contratoModelos = mysqlTable("contrato_modelos", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique(),
+  clausulas: json("clausulas").$type<ClausulaContrato[]>().notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+/**
+ * Cópia das cláusulas usadas no contrato de um agendamento: criada na primeira geração
+ * (ou ao ajustar só aquele evento). Mudanças no modelo não alteram contratos já gerados.
+ */
+export const contratoAgendamentos = mysqlTable("contrato_agendamentos", {
+  id: int("id").autoincrement().primaryKey(),
+  agendamentoId: int("agendamentoId")
+    .notNull()
+    .unique()
+    .references(() => agendamentos.id, { onDelete: "cascade" }),
+  userId: int("userId").notNull(),
+  clausulas: json("clausulas").$type<ClausulaContrato[]>().notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
 
 // ─── Pagamentos da assinatura (Mercado Pago) ──────────────────────────────────
 // Um registro por pagamento aprovado; o id do Mercado Pago é único, então o
