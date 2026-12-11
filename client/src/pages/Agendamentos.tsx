@@ -175,11 +175,12 @@ export default function Agendamentos() {
           {/*
             Responsivo: a busca só divide a linha com os filtros a partir de xl (com o menu lateral
             aberto, abaixo disso ela era espremida até sumir e o status passava por cima da lupa).
-            - celular: busca; status (largura toda); datas lado a lado
+            - celular: busca; status (largura toda); datas lado a lado (uma por linha abaixo de 21rem,
+              senão a data preenchida fica cortada em telas de até ~390px)
             - lg: busca; status | data inicial | data final | limpar
             - xl: tudo numa linha só
           */}
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+          <div className="@container flex flex-col gap-3 xl:flex-row xl:items-center">
             {/* Search */}
             <div className="relative min-w-0 xl:flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -206,21 +207,30 @@ export default function Agendamentos() {
               </SelectContent>
             </Select>
 
-            {/* Date range */}
-            <Input
-              type="date"
-              value={dataInicio}
-              onChange={(e) => { setDataInicio(e.target.value); setPage(1); }}
-              className="w-full min-w-0 xl:w-40"
-              title="Data inicial"
-            />
-            <Input
-              type="date"
-              value={dataFim}
-              onChange={(e) => { setDataFim(e.target.value); setPage(1); }}
-              className="w-full min-w-0 xl:w-40"
-              title="Data final"
-            />
+            {/* Date range — prefixo "De"/"Até" dentro do campo: no iPhone o campo de data vazio
+                não mostra placeholder e ficava uma caixa em branco sem explicação. */}
+            <div className="relative col-span-2 min-w-0 @[21rem]:col-span-1 xl:w-44">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">De</span>
+              <Input
+                type="date"
+                value={dataInicio}
+                onChange={(e) => { setDataInicio(e.target.value); setPage(1); }}
+                className="w-full min-w-0 pl-10 pr-2"
+                title="Data inicial"
+                aria-label="Data inicial"
+              />
+            </div>
+            <div className="relative col-span-2 min-w-0 @[21rem]:col-span-1 xl:w-44">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Até</span>
+              <Input
+                type="date"
+                value={dataFim}
+                onChange={(e) => { setDataFim(e.target.value); setPage(1); }}
+                className="w-full min-w-0 pl-10 pr-2"
+                title="Data final"
+                aria-label="Data final"
+              />
+            </div>
 
             {hasFilters && (
               <Button

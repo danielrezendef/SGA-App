@@ -20,8 +20,12 @@ export default function PageHeader({
   leading?: ReactNode;
   className?: string;
 }) {
+  // @container: título e ações só dividem a linha quando o PRÓPRIO cabeçalho tem largura
+  // (@2xl = 672px). Pela largura da tela (sm) o menu lateral não era contado e, no tablet
+  // de 10" em pé, o título era espremido até quebrar no meio da palavra ("Agendame/ntos").
   return (
-    <div className={cn("flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between", className)}>
+    <div className={cn("@container", className)}>
+    <div className="flex flex-col gap-4 @2xl:flex-row @2xl:items-end @2xl:justify-between">
       <div className="flex min-w-0 items-start gap-3">
         {leading}
         <div className="min-w-0">
@@ -34,7 +38,8 @@ export default function PageHeader({
           )}
         </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 sm:justify-end">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 @2xl:shrink-0 @2xl:justify-end">{actions}</div>}
+    </div>
     </div>
   );
 }

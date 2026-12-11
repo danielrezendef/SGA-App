@@ -37,7 +37,7 @@ import {
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { formatDateSafe as formatDateSafeShared } from "@shared/dateUtils";
-import StatusBadge from "@/components/StatusBadge";
+import StatusBadge, { getStatusAccentClass } from "@/components/StatusBadge";
 import AgendamentoModal from "@/components/AgendamentoModal";
 import { getRepertorioButtonClass } from "@/lib/repertorioStatus";
 import CobrancaModal from "@/components/CobrancaModal";
@@ -385,7 +385,7 @@ export default function AgendamentoDetalhe() {
                 icon={<DollarSign className="w-4 h-4" />}
                 label="Valor do Serviço"
                 value={formatCurrency(data.valorServico)}
-                valueClass="text-terracotta-deep dark:text-sand font-medium text-base tabular"
+                valueClass={`${getStatusAccentClass("confirmado")} font-medium text-base tabular`}
               />
               {data.observacoes && (
                 <>
@@ -430,7 +430,7 @@ export default function AgendamentoDetalhe() {
                       icon={<DollarSign className="w-4 h-4" />}
                       label="Valor Cobrado"
                       value={formatCurrency(cobranca.valor)}
-                      valueClass="text-terracotta-deep dark:text-sand font-medium text-base tabular"
+                      valueClass={`${getStatusAccentClass("confirmado")} font-medium text-base tabular`}
                     />
                     <InfoItem
                       icon={<CreditCard className="w-4 h-4" />}
@@ -500,7 +500,7 @@ export default function AgendamentoDetalhe() {
             </div>
             <div className="mt-6 flex items-center justify-between border-t border-ink/10 pt-4">
               <span className="text-xs uppercase tracking-[0.12em] text-ink/65">Valor</span>
-              <span className="text-xl font-normal tabular">{formatCurrency(data.valorServico)}</span>
+              <span className={`text-xl font-normal tabular ${getStatusAccentClass("confirmado")}`}>{formatCurrency(data.valorServico)}</span>
             </div>
           </div>
 

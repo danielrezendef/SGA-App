@@ -9,24 +9,24 @@ import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import { useRevealTrigger } from "@/components/dashboard/animated";
 
-const MONTH_NAMES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+export const MONTH_NAMES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
 type Point = { name: string; total: number; mes: number };
 
 /** O que o gráfico mostra: quantidade de eventos ou valores (cobrança) em reais. */
-type Metric = "quantidade" | "valorTotal";
+export type Metric = "quantidade" | "valorTotal";
 
-const METRICS: Record<Metric, { toggle: string; tooltip: string; resumo: string }> = {
+export const METRICS: Record<Metric, { toggle: string; tooltip: string; resumo: string }> = {
   quantidade: { toggle: "Quantidade", tooltip: "Agendamentos", resumo: "eventos" },
   valorTotal: { toggle: "Valor", tooltip: "Valor total", resumo: "no total" },
 };
 
 const currencyFmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const compactFmt = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
-const formatCurrency = (v: number) => currencyFmt.format(v);
+export const compactFmt = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+export const formatCurrency = (v: number) => currencyFmt.format(v);
 
 /** Ponto da linha: o mês atual (no ano corrente) ganha destaque com halo. */
-function MonthDot(props: { cx?: number; cy?: number; payload?: Point; highlight: number | null }) {
+export function MonthDot(props: { cx?: number; cy?: number; payload?: Point; highlight: number | null }) {
   const { cx, cy, payload, highlight } = props;
   if (cx == null || cy == null || !payload) return <g />;
   const active = payload.mes === highlight;
@@ -52,7 +52,7 @@ const TAG_PAD_X = 7; // respiro lateral do texto
 const TAG_GAP = 7; // distância entre o ponto e a pílula (inclui a setinha)
 const TAG_FONT = '600 10.5px "Poppins", ui-sans-serif, system-ui, sans-serif';
 /** Espaço livre acima do ponto mais alto para a etiqueta caber (halo 10 + gap + pílula). */
-const TAGS_TOP_ROOM = 10 + TAG_GAP + TAG_H + 3;
+export const TAGS_TOP_ROOM = 10 + TAG_GAP + TAG_H + 3;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 function textWidth(text: string) {
@@ -71,6 +71,8 @@ type TagsLayerProps = {
   offset?: { top: number; left: number; width: number; height: number };
   isValor: boolean;
   highlight: number | null;
+  /** Qual série (na ordem dos <Area>) recebe as etiquetas. */
+  itemIndex?: number;
 };
 
 /**
@@ -78,8 +80,8 @@ type TagsLayerProps = {
  * se encostar na etiqueta vizinha (ou não couber no topo), desce para baixo do ponto.
  * Meses zerados ficam sem etiqueta, para não poluir a base do gráfico.
  */
-function ValueTags({ formattedGraphicalItems, offset, isValor, highlight }: TagsLayerProps) {
-  const points = formattedGraphicalItems?.[0]?.props?.points ?? [];
+export function ValueTags({ formattedGraphicalItems, offset, isValor, highlight, itemIndex = 0 }: TagsLayerProps) {
+  const points = formattedGraphicalItems?.[itemIndex]?.props?.points ?? [];
   if (!offset || points.length === 0) return null;
 
   const plotLeft = offset.left;

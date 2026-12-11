@@ -222,6 +222,26 @@
   input[type="radio"]:not(:disabled) {
     @apply cursor-pointer;
   }
+
+  /*
+    iOS Safari: campos de data/hora nativos têm largura mínima própria e ignoram
+    width/min-width, estourando grids no iPhone (ex.: filtros de Agendamentos).
+    Sem a aparência nativa eles passam a respeitar a largura do container; o
+    seletor de data continua abrindo normalmente ao tocar.
+  */
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+  }
+  /* iOS centraliza o valor e, com o campo vazio, a linha de texto some (campo "achatado"). */
+  input::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.25em;
+  }
 }
 
 @layer components {

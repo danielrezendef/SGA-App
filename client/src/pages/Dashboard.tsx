@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAppAuth } from "@/contexts/AuthContext";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,12 +16,13 @@ import {
 import { useLocation } from "wouter";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import StatusBadge, { getStatusAccentClass, getStatusFillClass } from "@/components/StatusBadge";
+import { getStatusAccentClass, getStatusFillClass } from "@/components/StatusBadge";
 import { formatDateSafe } from "@shared/dateUtils";
 import { getRepertorioButtonClass } from "@/lib/repertorioStatus";
 import { SectionLabel } from "@/components/PageHeader";
 import WeatherCard from "@/components/weather/WeatherCard";
 import AgendamentosAnoChart from "@/components/dashboard/AgendamentosAnoChart";
+import EvolucaoAnualChart from "@/components/dashboard/EvolucaoAnualChart";
 import { AnimatedNumber, GrowBar, enterStyle, useRevealTrigger, useScrollReveal } from "@/components/dashboard/animated";
 
 const fmtInt = (v: number) => String(Math.round(v));
@@ -122,16 +123,6 @@ export default function Dashboard() {
   const [, navigate] = useLocation();
   const now = new Date();
 
-  const statusCounts = useMemo(() => {
-    const map: Record<string, number> = {};
-    stats?.porStatus?.forEach((item: { status: string; count: number }) => {
-      map[item.status] = item.count;
-    });
-    return map;
-  }, [stats]);
-
-  const totalStatus = Object.values(statusCounts).reduce((a, b) => a + b, 0);
-
   const vazio = { total: 0, porStatus: {} as Record<string, number>, valorAReceber: 0, valorOrcamento: 0 };
   const resumoMes = stats?.periodos?.mes ?? vazio;
   const resumoAno = stats?.periodos?.ano ?? vazio;
@@ -184,9 +175,13 @@ export default function Dashboard() {
 
   return (
     <div ref={revealRef} className="-mt-2 space-y-6">
-      {/* Topo: saudação + clima + este mês */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-stretch">
-        <div className="flex min-w-0 flex-col justify-between gap-5">
+      {/*
+        Topo + próximos eventos + financeiro num grid só.
+        Celular/tablet (empilhado): saudação/clima → Próximos eventos → Agendamentos → Financeiro.
+        Desktop (lg): linha 1 = saudação/clima | Agendamentos; linha 2 = Próximos eventos | Financeiro.
+      */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-stretch lg:gap-y-6">
+        <div className="flex min-w-0 flex-col justify-between gap-5 lg:col-start-1 lg:row-start-1">
           <div data-reveal className="dash-in" style={enterStyle(0)}>
             <h1 data-reveal className="dash-pop text-[2.75rem] font-semibold uppercase leading-[0.92] tracking-[-0.02em] text-foreground sm:text-6xl lg:text-7xl">
               {greetingFor(now)}
@@ -202,7 +197,7 @@ export default function Dashboard() {
         </div>
         {/* Cartão de resumo: mês / ano / geral (anel, total e status do período escolhido) */}
         <div
-          data-reveal className="surface-ink dash-in dash-lift relative flex flex-col justify-between gap-5 overflow-hidden rounded-[1.75rem] p-6"
+          data-reveal className="surface-ink dash-in dash-lift relative order-2 flex flex-col justify-between gap-5 overflow-hidden rounded-[1.75rem] p-6 lg:order-none lg:col-start-2 lg:row-start-1"
           style={enterStyle(200)}
         >
           <div data-reveal className="dash-pop space-y-3">
@@ -237,33 +232,41 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 divide-x divide-ink/10 border-t border-ink/10 pt-4">
-            {(["orcamento", "confirmado", "concluido"] as const).map(status => (
-              <div key={status} data-reveal className="dash-pop px-3 first:pl-0">
-                <AnimatedNumber
-                  value={resumo.porStatus[status] ?? 0}
-                  delay={100}
-                  format={fmtInt}
-                  className="block text-2xl font-normal leading-none"
-                />
-                <p className="mt-1.5 text-[0.6rem] uppercase tracking-[0.12em] text-ink/65">
-                  {STATUS_INFO[status].label}
-                </p>
-              </div>
-            ))}
+          {/* Status do período em barras animadas (mesmo visual do card "Por status"). */}
+          <div className="divide-y divide-ink/10 border-t border-ink/10">
+            {(["orcamento", "confirmado", "concluido"] as const).map(status => {
+              const count = resumo.porStatus[status] ?? 0;
+              const pct = resumo.total > 0 ? Math.round((count / resumo.total) * 100) : 0;
+              return (
+                <div key={status} data-reveal className="dash-pop group space-y-2 py-3 last:pb-0">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className={`size-2 shrink-0 rounded-full transition-transform duration-300 group-hover:scale-150 ${getStatusFillClass(status)}`} />
+                      <span className="truncate text-sm">{STATUS_INFO[status].label}</span>
+                    </div>
+                    <span className="shrink-0 whitespace-nowrap text-sm">
+                      <AnimatedNumber value={count} delay={100} format={fmtInt} className="text-lg font-normal" />
+                      <AnimatedNumber value={pct} delay={100} format={fmtPct} className="ml-1 text-xs text-ink/60" />
+                    </span>
+                  </div>
+                  <GrowBar
+                    pct={pct}
+                    delay={100}
+                    trackClassName="h-1.5 transition-[height] duration-300 group-hover:h-2"
+                    className={getStatusFillClass(status)}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
 
-      </section>
-
-      {/* Próximos eventos + financeiro + status */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
         {/* Próximos eventos (lista "Today") */}
         <Card
           data-reveal
           data-reveal-offset="320"
           data-reveal-stagger="250"
-          className="dash-in gap-0 py-0"
+          className="dash-in order-1 gap-0 py-0 lg:order-none lg:col-start-1 lg:row-start-2"
           style={enterStyle(280)}
         >
           <div data-reveal className="dash-pop flex items-center justify-between px-6 pt-6 pb-3">
@@ -320,9 +323,6 @@ export default function Dashboard() {
                       <ListMusic className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Repertório</span>
                     </Button>
-                    <div className="hidden shrink-0 sm:block">
-                      <StatusBadge status={ev.status} />
-                    </div>
                   </div>
                 ))}
               </div>
@@ -335,9 +335,8 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
         {/* Financeiro */}
-        <Card data-reveal className="dash-in dash-lift justify-between gap-4 p-5" style={enterStyle(360)}>
+        <Card data-reveal className="dash-in dash-lift order-3 justify-between gap-4 p-5 lg:order-none lg:col-start-2 lg:row-start-2" style={enterStyle(360)}>
           <div data-reveal className="dash-pop space-y-3">
             <div className="flex items-start justify-between">
               <SectionLabel>Financeiro</SectionLabel>
@@ -378,53 +377,16 @@ export default function Dashboard() {
             </div>
           </div>
         </Card>
-
-        {/* Por status */}
-        <Card data-reveal className="dash-in dash-lift gap-0 p-5" style={enterStyle(440)}>
-          <div data-reveal className="dash-pop flex items-start justify-between">
-            <SectionLabel>Por status</SectionLabel>
-            <span className="text-xs text-muted-foreground">
-              <AnimatedNumber value={totalStatus} delay={100} format={fmtInt} /> no total
-            </span>
-          </div>
-          <div className="mt-3 divide-y divide-border/70">
-            {totalStatus > 0 ? (
-              (["orcamento", "confirmado", "concluido"] as const).map(status => {
-                const count = statusCounts[status] ?? 0;
-                const pct = totalStatus > 0 ? Math.round((count / totalStatus) * 100) : 0;
-                const delay = 100;
-                return (
-                  <div key={status} data-reveal className="dash-pop group space-y-2 py-3 first:pt-1 last:pb-0">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className={`size-2 rounded-full transition-transform duration-300 group-hover:scale-150 ${getStatusFillClass(status)}`} />
-                        <span className="text-sm text-foreground">{STATUS_INFO[status].label}</span>
-                      </div>
-                      <span className="text-sm">
-                        <AnimatedNumber value={count} delay={delay} format={fmtInt} className="text-lg font-normal" />
-                        <AnimatedNumber value={pct} delay={delay} format={fmtPct} className="ml-1 text-xs text-muted-foreground" />
-                      </span>
-                    </div>
-                    <GrowBar
-                      pct={pct}
-                      delay={delay}
-                      trackClassName="h-1.5 transition-[height] duration-300 group-hover:h-2"
-                      className={getStatusFillClass(status)}
-                    />
-                  </div>
-                );
-              })
-            ) : (
-              <p data-reveal className="dash-pop py-10 text-center text-sm text-muted-foreground">Nenhum agendamento</p>
-            )}
-          </div>
-        </Card>
-        </div>
-      </div>
+      </section>
 
       {/* Gráfico anual em largura total */}
       <div data-reveal className="dash-in" style={enterStyle(560)}>
         <AgendamentosAnoChart />
+      </div>
+
+      {/* Evolução anual: ano escolhido em primeiro plano, ano anterior atrás */}
+      <div data-reveal className="dash-in" style={enterStyle(640)}>
+        <EvolucaoAnualChart />
       </div>
     </div>
   );

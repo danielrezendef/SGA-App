@@ -200,7 +200,7 @@ export default function Calendario() {
     return (
       <div className="grid grid-cols-7 gap-1 sm:gap-2">
         {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map(day => (
-          <div key={day} className="pb-4 pt-1 text-center text-[0.8rem] sm:text-[0.9rem] font-medium uppercase tracking-[0.16em] text-foreground/75">
+          <div key={day} className="pb-12 pt-4 text-center text-[0.8rem] sm:text-[0.9rem] font-medium uppercase tracking-[0.16em] text-foreground/75">
             {day}
           </div>
         ))}
