@@ -110,9 +110,11 @@ export default function RepertorioMomentoModal({
 
   return (
     <Dialog open={open} onOpenChange={value => !value && onClose()}>
-      <DialogContent className="max-w-lg">
+      {/* Sem max-w próprio: o Dialog base já limita (margem no celular, max-w-lg a partir de sm). */}
+      <DialogContent className="grid-cols-[minmax(0,1fr)]">
         <DialogHeader>
-          <DialogTitle>
+          {/* Espaço para o botão de fechar (X) não ficar por cima do título. */}
+          <DialogTitle className="px-8 sm:pl-0">
             {isEdit ? "Editar momento" : "Adicionar momento"}
           </DialogTitle>
           <DialogDescription>

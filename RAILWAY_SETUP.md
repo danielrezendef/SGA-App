@@ -19,13 +19,13 @@ Este guia fornece um passo a passo detalhado para fazer deploy do SGA App no Rai
 Se ainda não fez, envie o código para GitHub:
 
 ```bash
-cd /home/ubuntu/wedding-manager
+cd SGA-App
 
 # Inicializar Git (se não estiver inicializado)
 git init
 
 # Adicionar repositório remoto (substitua USER/REPO pelos seus dados)
-git remote add origin https://github.com/SEU_USUARIO/wedding-manager.git
+git remote add origin https://github.com/SEU_USUARIO/SGA-App.git
 
 # Adicionar todos os arquivos
 git add .
@@ -56,7 +56,7 @@ git push -u origin master
 
 1. Na dashboard, clique em **"Create New Project"**
 2. Selecione **"Deploy from GitHub repo"**
-3. Procure por **"wedding-manager"** (ou o nome do seu repositório)
+3. Procure por **"SGA-App"** (ou o nome do seu repositório)
 4. Clique em **"Deploy"**
 
 Railway começará a fazer o build automaticamente.
@@ -144,7 +144,7 @@ Para usar seu próprio domínio:
 
 1. Na página do projeto, vá para **"Settings"**
 2. Procure por **"Custom Domain"**
-3. Adicione seu domínio (ex: `wedding-manager.com`)
+3. Adicione seu domínio (ex: `sgaapp.com.br`)
 4. Railway fornecerá instruções para configurar DNS
 
 ---

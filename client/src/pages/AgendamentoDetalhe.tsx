@@ -82,33 +82,36 @@ function podeCompartilharArquivos(arquivos: File[]) {
   return Boolean(dispositivoMovel && typeof navigator.share === "function" && navigator.canShare?.({ files: arquivos }));
 }
 
-async function compartilharArquivos(arquivos: File[]) {
-  await navigator.share({ files: arquivos, title: "Contrato e recibo" });
+type TipoDocumento = "contrato" | "recibo";
+const NOME_DOCUMENTO: Record<TipoDocumento, string> = { contrato: "Contrato", recibo: "Recibo" };
+
+async function compartilharArquivos(arquivos: File[], titulo: string) {
+  await navigator.share({ files: arquivos, title: titulo });
 }
 
 /**
- * No celular entrega os dois PDFs juntos pela folha de compartilhamento do sistema
- * (salvar em Arquivos, WhatsApp, e-mail...). No computador, baixa os dois arquivos.
+ * No celular entrega o PDF pela folha de compartilhamento do sistema
+ * (salvar em Arquivos, WhatsApp, e-mail...). No computador, baixa o arquivo.
  */
-async function entregarDocumentos(arquivos: File[]) {
+async function entregarDocumentos(arquivos: File[], nome: string) {
   if (!podeCompartilharArquivos(arquivos)) {
     await baixarArquivos(arquivos);
-    toast.success("Contrato e recibo gerados com sucesso!");
+    toast.success(`${nome} gerado com sucesso!`);
     return;
   }
 
   try {
-    await compartilharArquivos(arquivos);
-    toast.success("Contrato e recibo gerados com sucesso!");
+    await compartilharArquivos(arquivos, nome);
+    toast.success(`${nome} gerado com sucesso!`);
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
-    // O gesto do toque expira enquanto os PDFs são gerados: pede um novo toque para compartilhar.
-    toast.success("Contrato e recibo prontos!", {
+    // O gesto do toque expira enquanto o PDF é gerado: pede um novo toque para compartilhar.
+    toast.success(`${nome} pronto!`, {
       duration: Infinity,
       action: {
         label: "Salvar",
         onClick: () => {
-          compartilharArquivos(arquivos).catch(erro => {
+          compartilharArquivos(arquivos, nome).catch(erro => {
             if (erro instanceof DOMException && erro.name === "AbortError") return;
             console.error("Erro ao compartilhar documentos:", erro);
             baixarArquivos(arquivos);
@@ -156,7 +159,8 @@ export default function AgendamentoDetalhe() {
   const [showEdit, setShowEdit] = useState(false);
   const [showCobranca, setShowCobranca] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
-  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+  // Documento sendo gerado agora (um botão para o contrato e outro para o recibo).
+  const [gerandoDocumento, setGerandoDocumento] = useState<TipoDocumento | null>(null);
   const [showClausulas, setShowClausulas] = useState(false);
   // Cláusulas do contrato deste agendamento (na 1ª geração, copia o modelo atual e guarda).
   const clausulasParaGerar = trpc.contratos.clausulas.paraGerar.useMutation();
@@ -260,27 +264,29 @@ export default function AgendamentoDetalhe() {
       }
     : null;
 
-  const handleDownloadPDF = async () => {
+  const handleDownloadPDF = async (tipoDocumento: TipoDocumento) => {
     if (!data || !cobranca || !dadosContrato) {
       toast.error("Dados incompletos para gerar PDF");
       return;
     }
 
     try {
-      setIsGeneratingPDF(true);
+      setGerandoDocumento(tipoDocumento);
       const [{ PDFRecibo }, { pdf }, clausulas] = await Promise.all([
         import("@/components/PDFRecibo"),
         import("@react-pdf/renderer"),
-        // Em modo somente leitura (assinatura vencida) a cópia não pode ser gravada:
-        // gera com as cláusulas atuais do evento/modelo, sem congelar.
-        clausulasParaGerar
-          .mutateAsync({ agendamentoId: id })
-          .catch(() => utils.contratos.clausulas.doAgendamento.fetch({ agendamentoId: id }).then(r => r.clausulas)),
+        // Só o contrato usa as cláusulas. Em modo somente leitura (assinatura vencida) a cópia
+        // não pode ser gravada: gera com as cláusulas atuais do evento/modelo, sem congelar.
+        tipoDocumento === "contrato"
+          ? clausulasParaGerar
+              .mutateAsync({ agendamentoId: id })
+              .catch(() => utils.contratos.clausulas.doAgendamento.fetch({ agendamentoId: id }).then(r => r.clausulas))
+          : Promise.resolve(undefined),
       ]);
 
       const logo = await getLogo();
       const background = await getPdfBackground();
-      const criarDocumento = (tipoDocumento: "contrato" | "recibo") => (
+      const blob = await pdf(
         <PDFRecibo
           tipoDocumento={tipoDocumento}
           logo={logo}
@@ -289,20 +295,13 @@ export default function AgendamentoDetalhe() {
           contratada={{ ...dadosContrato.contratada, dataAssinatura: new Date() }}
           clausulas={clausulas}
         />
-      );
-      const [contratoBlob, reciboBlob] = await Promise.all([
-        pdf(criarDocumento("contrato")).toBlob(),
-        pdf(criarDocumento("recibo")).toBlob(),
-      ]);
+      ).toBlob();
       const descricaoArquivo = (data.descricao || "Sem descrição")
         .trim()
         .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "")
         .replace(/[. ]+$/g, "");
-      const arquivos = [
-        new File([contratoBlob], `Contrato ${descricaoArquivo}.pdf`, { type: "application/pdf" }),
-        new File([reciboBlob], `Recibo ${descricaoArquivo}.pdf`, { type: "application/pdf" }),
-      ];
-      await entregarDocumentos(arquivos);
+      const nome = NOME_DOCUMENTO[tipoDocumento];
+      await entregarDocumentos([new File([blob], `${nome} ${descricaoArquivo}.pdf`, { type: "application/pdf" })], nome);
       
       // Mantém o agendamento confirmado ao emitir os documentos, sem rebaixar agendamentos concluídos.
       if (data.status !== "confirmado" && data.status !== "concluido") {
@@ -312,7 +311,7 @@ export default function AgendamentoDetalhe() {
       console.error("Erro ao gerar PDF:", error);
       toast.error("Erro ao gerar PDF");
     } finally {
-      setIsGeneratingPDF(false);
+      setGerandoDocumento(null);
     }
   };
 
@@ -486,21 +485,31 @@ export default function AgendamentoDetalhe() {
                     >
                       <FileText className="w-3.5 h-3.5 mr-1.5" /> Ajustar Contrato
                     </Button>
-                    <Button
-                      className="w-full whitespace-nowrap sm:w-auto sm:flex-1"
-                      onClick={handleDownloadPDF}
-                      disabled={isGeneratingPDF || !canUseContracts}
-                    >
-                      {isGeneratingPDF ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Gerando...
-                        </>
-                      ) : (
-                        <>
-                          <Download className="w-3.5 h-3.5 mr-1.5" /> {canUseContracts ? "Baixar Contrato e Recibo" : "Ative contrato automático no perfil"}
-                        </>
-                      )}
-                    </Button>
+                    {canUseContracts ? (
+                      // Um botão para cada documento: lado a lado no celular, dividindo o espaço no desktop.
+                      <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:flex sm:flex-1">
+                        {(["contrato", "recibo"] as const).map(tipo => (
+                          <Button
+                            key={tipo}
+                            className="w-full whitespace-nowrap sm:w-auto sm:flex-1"
+                            onClick={() => handleDownloadPDF(tipo)}
+                            disabled={gerandoDocumento !== null}
+                            aria-label={`Baixar ${NOME_DOCUMENTO[tipo].toLowerCase()}`}
+                          >
+                            {gerandoDocumento === tipo ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" />
+                            )}
+                            {NOME_DOCUMENTO[tipo]}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : (
+                      <Button className="w-full whitespace-nowrap sm:w-auto sm:flex-1" disabled>
+                        <Download className="w-3.5 h-3.5 mr-1.5" /> Ative contrato automático no perfil
+                      </Button>
+                    )}
                   </div>
                 </div>
               ) : (

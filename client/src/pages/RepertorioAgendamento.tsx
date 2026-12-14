@@ -233,7 +233,7 @@ export default function RepertorioAgendamento() {
             <EmptyOption
               icon={<FilePlus2 />}
               title="Modelo padrão"
-              description="Cria os oito momentos principais da cerimônia."
+              description="Cria os nove momentos principais da cerimônia."
               disabled={pending}
               onClick={() => createModel.mutate({ agendamentoId })}
             />
@@ -389,7 +389,8 @@ export default function RepertorioAgendamento() {
         </Button>
       </div>
 
-      <div className="flex items-end justify-between gap-3 pt-2">
+      {/* flex-wrap: em telas estreitas o botão desce para baixo do título em vez de vazar. */}
+      <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
           <h2 className="font-display text-2xl font-semibold leading-tight">Repertório</h2>
           <p className="text-sm text-muted-foreground">
@@ -412,11 +413,12 @@ export default function RepertorioAgendamento() {
           {repertorio.momentos.map((momento: any, index: number) => (
             <Card key={momento.id} className="gap-0 py-0 overflow-hidden rounded-[1.25rem]">
               {/* Cabeçalho do momento: número, nome, total de músicas e ações */}
-              <div className="group/momento flex items-center gap-2.5 px-3.5 py-2.5 border-b border-border/50">
+              {/* flex-wrap: sem espaço, as ações vão para uma segunda linha (alinhadas à direita). */}
+              <div className="group/momento flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2.5 border-b border-border/50">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-terracotta text-ink text-xs font-medium tabular">
                   {index + 1}
                 </span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[7rem] flex-1">
                   <p className="font-display text-base font-semibold leading-tight break-words">
                     {momento.nome}
                   </p>
@@ -430,7 +432,7 @@ export default function RepertorioAgendamento() {
                   {momento.musicas.length} {momento.musicas.length === 1 ? "música" : "músicas"}
                 </span>
                 {!finalized && (
-                  <div className="flex shrink-0 items-center">
+                  <div className="ml-auto flex shrink-0 items-center">
                     <IconButton
                       label="Adicionar música"
                       highlighted

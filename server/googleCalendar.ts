@@ -3,6 +3,7 @@ import { OAuth2Client } from "google-auth-library";
 import { SignJWT, jwtVerify } from "jose";
 import type { Agendamento, User } from "../drizzle/schema";
 import { toISODateString } from "../shared/dateUtils";
+import { normalizarEquipe } from "../shared/equipe";
 import { deriveKey, getJwtSecret } from "./_core/session";
 import {
   getAgendamentoById,
@@ -429,27 +430,59 @@ export async function selectGoogleCalendar(userId: number, calendarId: string) {
 
 // ─── Eventos ──────────────────────────────────────────────────────────────────
 
+/**
+ * Descrição do evento no Google Agenda:
+ *
+ *   Agendamento SGA #27
+ *   CASAMENTO ANA E JOÃO
+ *   Data: 10/04/2027
+ *   Horário: 17:00
+ *   Local: Igreja Matriz, Itaúna - MG
+ *   Valor total: R$ 4.200,00        (só se o usuário deixar o valor na agenda)
+ *
+ *   Formação                         (só com equipe)
+ *   Violino - Ana
+ *   Teclado
+ *
+ *   Observações                      (só se houver)
+ *   ...
+ */
 export function buildGoogleCalendarDescription(
-  agendamento: Pick<Agendamento, "id" | "descricao" | "valorServico" | "observacoes">,
+  agendamento: Pick<
+    Agendamento,
+    "id" | "descricao" | "valorServico" | "observacoes" | "dataEvento" | "horario" | "enderecoCerimonia" | "equipe"
+  >,
   valorContrato?: string,
   options: { incluirValor?: boolean } = {}
 ) {
-  const observacoes = agendamento.observacoes?.trim();
   const incluirValor = options.incluirValor ?? true;
+  const [ano, mes, dia] = toISODateString(agendamento.dataEvento).split("-");
+  const horario = /^(\d{1,2}):(\d{2})/.exec(String(agendamento.horario ?? "").trim());
+  const valor = Number(valorContrato ?? agendamento.valorServico);
 
-  return [
-    agendamento.descricao,
+  const cabecalho = [
     `Agendamento SGA #${agendamento.id}`,
-    incluirValor
-      ? `Valor do serviço: R$ ${Number(valorContrato ?? agendamento.valorServico).toLocaleString("pt-BR", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}`
+    agendamento.descricao.trim().toLocaleUpperCase("pt-BR"),
+    dia ? `Data: ${dia}/${mes}/${ano}` : null,
+    horario ? `Horário: ${horario[1].padStart(2, "0")}:${horario[2]}` : null,
+    agendamento.enderecoCerimonia?.trim() ? `Local: ${agendamento.enderecoCerimonia.trim()}` : null,
+    incluirValor && Number.isFinite(valor)
+      ? `Valor total: R$ ${valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
       : null,
-    observacoes ? `Observações:\n${observacoes}` : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  ].filter(Boolean);
+
+  const equipe = normalizarEquipe(agendamento.equipe);
+  const formacao = equipe.length
+    ? ["Formação", ...equipe.map(m => (m.musico ? `${m.instrumento} - ${m.musico}` : m.instrumento))]
+    : null;
+
+  const observacoes = agendamento.observacoes?.trim();
+
+  // Blocos separados por uma linha em branco.
+  return [cabecalho, formacao, observacoes ? ["Observações", observacoes] : null]
+    .filter((bloco): bloco is string[] => !!bloco && bloco.length > 0)
+    .map(bloco => bloco.join("\n"))
+    .join("\n\n");
 }
 
 export function getEventDateTimes(agendamento: Pick<Agendamento, "dataEvento" | "horario">) {

@@ -30,7 +30,8 @@ const MODELO_PADRAO = [
   "ACLAMACAO",
   "ALIANCAS",
   "COMUNHAO",
-  "FOTOS_ASSINATURAS",
+  "ASSINATURAS",
+  "FOTOS",
   "SAIDA_NOIVOS",
 ] as const;
 
@@ -62,14 +63,9 @@ async function assertAgendamento(
     .from(agendamentos)
     .where(eq(agendamentos.id, agendamentoId))
     .limit(1);
-  if (!agendamento)
+  // Dono diferente responde igual a inexistente: não revela quais ids existem.
+  if (!agendamento || agendamento.userId !== userId)
     throw new RepertorioDbError("NOT_FOUND", "Agendamento não encontrado.");
-  if (agendamento.userId !== userId) {
-    throw new RepertorioDbError(
-      "FORBIDDEN",
-      "Você não tem permissão para acessar este agendamento."
-    );
-  }
   return agendamento;
 }
 

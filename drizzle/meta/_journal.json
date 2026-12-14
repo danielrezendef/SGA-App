@@ -169,6 +169,13 @@
       "when": 1790400000000,
       "tag": "0023_cobranca_parcelamento",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "5",
+      "when": 1790500000000,
+      "tag": "0024_tipos_momento_padrinhos_fotos",
+      "breakpoints": true
     }
   ]
 }

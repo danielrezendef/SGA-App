@@ -4,8 +4,23 @@ import superjson from "superjson";
 import type { TrpcContext } from "./context";
 import { acessoDoUsuario } from "../assinatura/service";
 
+/** Mensagem mostrada no lugar de erros inesperados (banco, rede...). */
+export const ERRO_INTERNO_MSG = "Não foi possível concluir a operação. Tente novamente.";
+
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
+  // Erro inesperado (ex.: falha do banco) não vai cru para o navegador: o texto do Drizzle
+  // traz a consulta SQL. Fica só no log do servidor. Em desenvolvimento a mensagem original
+  // continua visível para facilitar a depuração.
+  errorFormatter({ shape, error }) {
+    if (error.code !== "INTERNAL_SERVER_ERROR" || process.env.NODE_ENV === "development") return shape;
+    console.error("[tRPC] Erro interno:", error.cause ?? error);
+    return {
+      ...shape,
+      message: ERRO_INTERNO_MSG,
+      data: { ...shape.data, stack: undefined },
+    };
+  },
 });
 
 export const router = t.router;

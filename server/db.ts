@@ -317,7 +317,9 @@ export async function listAgendamentos(filters: AgendamentoFilters = {}) {
   const offset = (page - 1) * pageSize;
 
   const conditions = [];
-  if (filters.userId) conditions.push(eq(agendamentos.userId, filters.userId));
+  // Sem usuário não lista nada: nunca devolver agendamentos de todos.
+  if (!filters.userId) return { items: [], total: 0 };
+  conditions.push(eq(agendamentos.userId, filters.userId));
   if (filters.status) conditions.push(eq(agendamentos.status, filters.status));
   if (filters.excluirConcluidos) conditions.push(ne(agendamentos.status, "concluido"));
   if (filters.descricao) conditions.push(like(agendamentos.descricao, `%${filters.descricao}%`));

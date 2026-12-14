@@ -48,9 +48,12 @@ export default function RepertorioCopiarModal(props: Props) {
 
   return (
     <Dialog open={props.open} onOpenChange={value => !value && props.onClose()}>
-      <DialogContent className="max-w-2xl">
+      {/* sm:max-w-2xl: o Dialog base tem sm:max-w-lg. A coluna minmax(0,1fr) impede que um
+          nome ou endereço longo alargue o modal (os textos são cortados com reticências). */}
+      <DialogContent className="sm:max-w-2xl grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
+          {/* Espaço para o botão de fechar (X) não ficar por cima do título. */}
+          <DialogTitle className="px-8 sm:pl-0">
             {props.mode === "source"
               ? "Copiar repertório existente"
               : "Copiar para outro agendamento"}
@@ -70,7 +73,8 @@ export default function RepertorioCopiarModal(props: Props) {
             placeholder="Pesquisar casal, data ou local"
           />
         </div>
-        <ScrollArea className="h-[360px] pr-3">
+        {/* O Radix envolve a lista num "display: table", que cresce com o texto: força bloco. */}
+        <ScrollArea className="h-[min(360px,42dvh)] min-w-0 pr-3 [&_[data-radix-scroll-area-viewport]>div]:!block">
           {loading ? (
             <div className="flex justify-center py-14">
               <Loader2 className="w-6 h-6 animate-spin" />
@@ -86,11 +90,13 @@ export default function RepertorioCopiarModal(props: Props) {
                 return (
                   <div
                     key={targetId}
-                    className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-[1.25rem] border border-border/70 bg-card p-4 transition-colors hover:bg-linen/60 dark:hover:bg-muted/40"
+                    className="flex min-w-0 flex-col sm:flex-row sm:items-center gap-3 rounded-[1.25rem] border border-border/70 bg-card p-4 transition-colors hover:bg-linen/60 dark:hover:bg-muted/40"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium truncate">{item.descricao}</p>
+                      {/* No celular a etiqueta "Concluído" vai abaixo do nome, para não espremê-lo. */}
+                      <div className="flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:gap-2">
+                        {/* Nome em até 2 linhas: é o que identifica o casal/evento. */}
+                        <p className="min-w-0 font-medium leading-snug line-clamp-2 break-words">{item.descricao}</p>
                         {props.mode === "source" &&
                           "agendamentoStatus" in item &&
                           item.agendamentoStatus === "concluido" && (
@@ -101,11 +107,11 @@ export default function RepertorioCopiarModal(props: Props) {
                           )}
                       </div>
                       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground mt-1">
-                        <span className="flex items-center gap-1">
+                        <span className="flex shrink-0 items-center gap-1">
                           <Calendar className="w-3.5 h-3.5" />
                           {formatDateSafe(item.dataEvento, "dd/MM/yyyy")}
                         </span>
-                        <span className="flex items-center gap-1 min-w-0">
+                        <span className="flex max-w-full items-center gap-1 min-w-0">
                           <MapPin className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">{item.local}</span>
                         </span>
@@ -113,6 +119,7 @@ export default function RepertorioCopiarModal(props: Props) {
                     </div>
                     <Button
                       size="sm"
+                      className="shrink-0 whitespace-nowrap"
                       disabled={copyMutation.isPending}
                       onClick={() =>
                         copyMutation.mutate({

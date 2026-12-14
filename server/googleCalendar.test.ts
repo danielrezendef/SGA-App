@@ -62,36 +62,51 @@ describe("buildGoogleCalendarDescription", () => {
     descricao: "Casamento Ana e João",
     valorServico: "3500.00",
     observacoes: "Chegar com 30 minutos de antecedência.",
+    dataEvento: "2027-04-10" as any,
+    horario: "17:00:00",
+    enderecoCerimonia: "Igreja Matriz, Itaúna - MG",
+    equipe: [{ instrumento: "Violino", musico: "Ana" }, { instrumento: "Teclado" }],
   };
 
-  it("coloca a descrição antes do identificador e usa o valor do contrato", () => {
+  it("monta cabeçalho, formação e observações, com o valor do contrato", () => {
     expect(buildGoogleCalendarDescription(agendamento, "4200.00")).toBe(
       [
-        "Casamento Ana e João",
         "Agendamento SGA #27",
-        "Valor do serviço: R$ 4.200,00",
-        "Observações:",
+        "CASAMENTO ANA E JOÃO",
+        "Data: 10/04/2027",
+        "Horário: 17:00",
+        "Local: Igreja Matriz, Itaúna - MG",
+        "Valor total: R$ 4.200,00",
+        "",
+        "Formação",
+        "Violino - Ana",
+        "Teclado",
+        "",
+        "Observações",
         "Chegar com 30 minutos de antecedência.",
       ].join("\n")
     );
   });
 
-  it("usa o valor do agendamento como fallback quando ainda não há contrato", () => {
-    expect(
-      buildGoogleCalendarDescription({ ...agendamento, observacoes: null })
-    ).toBe(
+  it("sem equipe nem observações, só o cabeçalho; valor do agendamento como fallback", () => {
+    expect(buildGoogleCalendarDescription({ ...agendamento, observacoes: null, equipe: null })).toBe(
       [
-        "Casamento Ana e João",
         "Agendamento SGA #27",
-        "Valor do serviço: R$ 3.500,00",
+        "CASAMENTO ANA E JOÃO",
+        "Data: 10/04/2027",
+        "Horário: 17:00",
+        "Local: Igreja Matriz, Itaúna - MG",
+        "Valor total: R$ 3.500,00",
       ].join("\n")
     );
   });
 
   it("omite o valor quando o usuário desativa a opção", () => {
-    expect(
-      buildGoogleCalendarDescription({ ...agendamento, observacoes: null }, "4200.00", { incluirValor: false })
-    ).toBe(["Casamento Ana e João", "Agendamento SGA #27"].join("\n"));
+    const texto = buildGoogleCalendarDescription({ ...agendamento, observacoes: "  ", equipe: [] }, "4200.00", {
+      incluirValor: false,
+    });
+    expect(texto).not.toContain("Valor");
+    expect(texto.endsWith("Local: Igreja Matriz, Itaúna - MG")).toBe(true);
   });
 });
 

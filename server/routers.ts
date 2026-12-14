@@ -436,6 +436,21 @@ const authRouter = router({
 });
 
 // ─── Agendamentos Router ──────────────────────────────────────────────────────
+/** Ids vindos da tela/URL: só inteiros positivos. */
+const idSchema = z.number().int().positive();
+
+/**
+ * Agendamento do usuário logado. Id de outra pessoa responde igual a id inexistente
+ * ("não encontrado"), para não revelar quais ids existem trocando o número na URL.
+ */
+async function agendamentoDoUsuario(userId: number, agendamentoId: number) {
+  const ag = await getAgendamentoById(agendamentoId);
+  if (!ag || ag.userId !== userId) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Agendamento não encontrado." });
+  }
+  return ag;
+}
+
 const agendamentosRouter = router({
   list: protectedProcedure
     .input(
@@ -458,16 +473,11 @@ const agendamentosRouter = router({
     }),
 
   byId: protectedProcedure
-    .input(z.object({ id: z.number() }))
+    .input(z.object({ id: idSchema }))
     .query(async ({ ctx, input }) => {
       try {
-        const ag = await getAgendamentoById(input.id);
-        if (!ag) throw new TRPCError({ code: "NOT_FOUND", message: `Agendamento ${input.id} não encontrado no banco.` });
-        
-        if (ag.userId !== ctx.user.id) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Você não tem permissão para ver este agendamento." });
-        }
-        
+        const ag = await agendamentoDoUsuario(ctx.user.id, input.id);
+
         let cobranca = null;
         try {
           cobranca = await getCobrancaByAgendamentoId(ag.id);
@@ -478,9 +488,10 @@ const agendamentosRouter = router({
         
         return { ...ag, cobranca: cobranca ?? null };
       } catch (error: any) {
-        console.error("Erro no byId:", error);
         if (error instanceof TRPCError) throw error;
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: error.message });
+        console.error("Erro no byId:", error);
+        // A mensagem do banco não vai para a tela (o formatador do tRPC troca por uma genérica).
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", cause: error });
       }
     }),
 
@@ -508,7 +519,7 @@ const agendamentosRouter = router({
   update: protectedProcedure
     .input(
       z.object({
-        id: z.number(),
+        id: idSchema,
         descricao: z.string().optional(),
         dataEvento: z.string().optional(),
         horario: horarioSchema.optional(),
@@ -521,11 +532,7 @@ const agendamentosRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const { id, ...data } = input;
-      const ag = await getAgendamentoById(id);
-      if (!ag) throw new TRPCError({ code: "NOT_FOUND" });
-      if (ag.userId !== ctx.user.id) {
-        throw new TRPCError({ code: "FORBIDDEN" });
-      }
+      await agendamentoDoUsuario(ctx.user.id, id);
       const updated = await updateAgendamento(id, data);
       if (updated && (data.status === "confirmado" || updated.googleCalendarEventId)) {
         // Cria/atualiza, ou remove se voltou a orçamento.
@@ -539,16 +546,12 @@ const agendamentosRouter = router({
   updateStatus: protectedProcedure
     .input(
       z.object({
-        id: z.number(),
+        id: idSchema,
         status: z.enum(["orcamento", "confirmado", "concluido"]),
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const ag = await getAgendamentoById(input.id);
-      if (!ag) throw new TRPCError({ code: "NOT_FOUND" });
-      if (ag.userId !== ctx.user.id) {
-        throw new TRPCError({ code: "FORBIDDEN" });
-      }
+      const ag = await agendamentoDoUsuario(ctx.user.id, input.id);
       const updated = await updateAgendamento(input.id, { status: input.status });
       if (updated && (input.status === "confirmado" || updated.googleCalendarEventId)) {
         inBackground("Erro ao sincronizar status com Google Agenda:", () =>
@@ -559,16 +562,9 @@ const agendamentosRouter = router({
     }),
 
   delete: protectedProcedure
-    .input(z.object({ id: z.number() }))
+    .input(z.object({ id: idSchema }))
     .mutation(async ({ ctx, input }) => {
-      const ag = await getAgendamentoById(input.id);
-      if (!ag) throw new TRPCError({ code: "NOT_FOUND" });
-      if (ag.userId !== ctx.user.id) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "Você não tem permissão para excluir este agendamento.",
-        });
-      }
+      const ag = await agendamentoDoUsuario(ctx.user.id, input.id);
       await deleteAgendamento(input.id);
       if (ag.googleCalendarEventId) {
         inBackground("Erro ao excluir evento do Google Agenda:", () =>
@@ -582,20 +578,16 @@ const agendamentosRouter = router({
 // ─── Cobranças Router ─────────────────────────────────────────────────────────
 const cobrancasRouter = router({
   byAgendamento: protectedProcedure
-    .input(z.object({ agendamentoId: z.number() }))
+    .input(z.object({ agendamentoId: idSchema }))
     .query(async ({ ctx, input }) => {
-      const ag = await getAgendamentoById(input.agendamentoId);
-      if (!ag) throw new TRPCError({ code: "NOT_FOUND" });
-      if (ag.userId !== ctx.user.id) {
-        throw new TRPCError({ code: "FORBIDDEN" });
-      }
+      const ag = await agendamentoDoUsuario(ctx.user.id, input.agendamentoId);
       return getCobrancaByAgendamentoId(input.agendamentoId);
     }),
 
   create: protectedProcedure
     .input(
       z.object({
-        agendamentoId: z.number(),
+        agendamentoId: idSchema,
         nomeResponsavel: z.string().min(1, "Nome obrigatório"),
         cpf: z.string().min(11, "CPF inválido"),
         cep: z.string().optional(),
@@ -613,11 +605,7 @@ const cobrancasRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const ag = await getAgendamentoById(input.agendamentoId);
-      if (!ag) throw new TRPCError({ code: "NOT_FOUND" });
-      if (ag.userId !== ctx.user.id) {
-        throw new TRPCError({ code: "FORBIDDEN" });
-      }
+      const ag = await agendamentoDoUsuario(ctx.user.id, input.agendamentoId);
       const existing = await getCobrancaByAgendamentoId(input.agendamentoId);
       if (existing) throw new TRPCError({ code: "CONFLICT", message: "Cobrança já cadastrada para este agendamento." });
 
@@ -641,7 +629,7 @@ const cobrancasRouter = router({
   update: protectedProcedure
     .input(
       z.object({
-        agendamentoId: z.number(),
+        agendamentoId: idSchema,
         nomeResponsavel: z.string().min(1).optional(),
         cpf: z.string().optional(),
         cep: z.string().optional(),
@@ -658,11 +646,7 @@ const cobrancasRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const ag = await getAgendamentoById(input.agendamentoId);
-      if (!ag) throw new TRPCError({ code: "NOT_FOUND" });
-      if (ag.userId !== ctx.user.id) {
-        throw new TRPCError({ code: "FORBIDDEN" });
-      }
+      const ag = await agendamentoDoUsuario(ctx.user.id, input.agendamentoId);
       const { agendamentoId, parcelamento, condicaoPagamento, ...rest } = input;
       const dados: Record<string, unknown> = { ...rest };
       // Mexeu em valor, forma, condição ou parcelas: recalcula o pagamento com o que já está salvo.
@@ -766,14 +750,14 @@ const usersRouter = router({
   list: adminProcedure.query(() => listUsers()),
 
   updateRole: adminProcedure
-    .input(z.object({ userId: z.number(), role: z.enum(["user", "admin"]) }))
+    .input(z.object({ userId: idSchema, role: z.enum(["user", "admin"]) }))
     .mutation(async ({ input }) => {
       await updateUserRole(input.userId, input.role);
       return { success: true };
     }),
 
   delete: adminProcedure
-    .input(z.object({ userId: z.number() }))
+    .input(z.object({ userId: idSchema }))
     .mutation(async ({ input }) => {
       // Remove o acesso do SGA à agenda Google da pessoa antes de apagar a conta.
       await revokeGoogleCalendarAccess(input.userId);
@@ -806,11 +790,7 @@ const clausulasInput = z
   .transform(comTitulo);
 
 async function assertAgendamentoDoUsuario(userId: number, agendamentoId: number) {
-  const ag = await getAgendamentoById(agendamentoId);
-  if (!ag) throw new TRPCError({ code: "NOT_FOUND", message: "Agendamento não encontrado" });
-  if (ag.userId !== userId) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Você não tem permissão para este agendamento." });
-  }
+  await agendamentoDoUsuario(userId, agendamentoId);
 }
 
 const contratosRouter = router({
@@ -850,7 +830,7 @@ const contratosRouter = router({
   update: protectedProcedure
     .input(
       z.object({
-        id: z.number(),
+        id: idSchema,
         nomeCompleto: z.string().optional(),
         cpf: z.string().optional(),
         cep: z.string().optional(),
@@ -882,7 +862,7 @@ const contratosRouter = router({
     }),
 
   delete: protectedProcedure
-    .input(z.object({ id: z.number() }))
+    .input(z.object({ id: idSchema }))
     .mutation(async ({ ctx, input }) => {
       const contrato = await getContratoById(ctx.user.id, input.id);
       if (!contrato) {
@@ -894,7 +874,7 @@ const contratosRouter = router({
     }),
 
   setDefault: protectedProcedure
-    .input(z.object({ id: z.number() }))
+    .input(z.object({ id: idSchema }))
     .mutation(async ({ ctx, input }) => {
       const contrato = await getContratoById(ctx.user.id, input.id);
       if (!contrato) {
@@ -921,7 +901,7 @@ const contratosRouter = router({
 
     /** Cláusulas do contrato de um agendamento: a cópia dele, ou o modelo se ainda não houver. */
     doAgendamento: protectedProcedure
-      .input(z.object({ agendamentoId: z.number() }))
+      .input(z.object({ agendamentoId: idSchema }))
       .query(async ({ ctx, input }) => {
         await assertAgendamentoDoUsuario(ctx.user.id, input.agendamentoId);
         const proprias = await getClausulasDoAgendamento(input.agendamentoId);
@@ -932,7 +912,7 @@ const contratosRouter = router({
 
     /** Ajuste só deste agendamento. */
     salvarDoAgendamento: protectedProcedure
-      .input(z.object({ agendamentoId: z.number(), clausulas: clausulasInput }))
+      .input(z.object({ agendamentoId: idSchema, clausulas: clausulasInput }))
       .mutation(async ({ ctx, input }) => {
         await assertAgendamentoDoUsuario(ctx.user.id, input.agendamentoId);
         await salvarClausulasDoAgendamento(ctx.user.id, input.agendamentoId, input.clausulas);
@@ -941,7 +921,7 @@ const contratosRouter = router({
 
     /** Chamado ao gerar o PDF: devolve a cópia do agendamento (criando-a a partir do modelo na 1ª vez). */
     paraGerar: protectedProcedure
-      .input(z.object({ agendamentoId: z.number() }))
+      .input(z.object({ agendamentoId: idSchema }))
       .mutation(async ({ ctx, input }) => {
         await assertAgendamentoDoUsuario(ctx.user.id, input.agendamentoId);
         return congelarClausulasDoAgendamento(ctx.user.id, input.agendamentoId);
