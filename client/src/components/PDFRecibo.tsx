@@ -10,6 +10,7 @@ import {
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { formatDateSafe } from "@shared/dateUtils";
+import { labelFormaPagamento, lerParcelamento } from "@shared/pagamento";
 import { resolveDocumentLogo } from "@/lib/documentLogo";
 import { PDF_COLORS as C, pdfBackgroundStyle, pdfStatusColors } from "@/lib/pdfTheme";
 import {
@@ -20,6 +21,7 @@ import {
   tituloNaFrase,
   montarValoresCampos,
   trechosDaClausula,
+  trechosDoValor,
   type ClausulaContrato,
   type ValoresCamposContrato,
 } from "@shared/contratoClausulas";
@@ -37,6 +39,8 @@ export interface PDFReciboProps {
     endereco: string;
     valorServico: number;
     status: string;
+    /** Equipe do agendamento: no contrato sai só o instrumento ({formacao}). */
+    equipe?: { instrumento: string; musico?: string }[] | null;
   };
   cobranca: {
     id: number;
@@ -47,6 +51,8 @@ export interface PDFReciboProps {
     condicaoPagamento: string;
     formaPagamento: string;
     createdAt: Date;
+    /** Entrada e parcelas salvas (JSON), quando a forma é "parcelamento". */
+    parcelamento?: unknown;
   };
   nomeEmpresa: string;
 
@@ -330,9 +336,11 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
     horario: agendamento.horario,
     local: agendamento.endereco,
     valor: cobranca.valor,
-    formaPagamento: cobranca.formaPagamento,
+    formaPagamento: labelFormaPagamento(cobranca.formaPagamento),
     condicaoPagamento: cobranca.condicaoPagamento,
     foro: contratada.foro,
+    equipe: agendamento.equipe,
+    parcelamento: cobranca.formaPagamento === "parcelamento" ? lerParcelamento(cobranca.parcelamento) : null,
   });
   const clausulasDoContrato = clausulasNumeradas(clausulas ?? CLAUSULAS_PADRAO);
   // Título do modelo; o padrão mantém a quebra de linha original.
@@ -410,12 +418,12 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Dados de Cobrança</Text>
           <View style={styles.row}>
-            <Text style={styles.label}>Valor Cobrado:</Text>
+            <Text style={styles.label}>Valor Total:</Text>
             <Text style={styles.value}>{formatCurrency(cobranca.valor)}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Forma de Pagamento:</Text>
-            <Text style={styles.value}>{cobranca.formaPagamento}</Text>
+            <Text style={styles.value}>{labelFormaPagamento(cobranca.formaPagamento)}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Condição de Pagamento:</Text>
@@ -489,8 +497,17 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
               <Text style={styles.bold}>CLÁUSULA {clausula.numero}.</Text>{" "}
               {trechosDaClausula(clausula.texto.trim()).map((trecho, i) =>
                 trecho.tipo === "campo" ? (
-                  <Text key={i} style={styles.bold}>
-                    {valoresCampos[trecho.chave]}
+                  // O valor pode trazer só partes em negrito (**...**), como a frase do {pagamento}.
+                  <Text key={i}>
+                    {trechosDoValor(valoresCampos[trecho.chave]).map((parte, j) =>
+                      parte.negrito ? (
+                        <Text key={j} style={styles.bold}>
+                          {parte.texto}
+                        </Text>
+                      ) : (
+                        parte.texto
+                      )
+                    )}
                   </Text>
                 ) : (
                   trecho.valor

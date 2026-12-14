@@ -13,6 +13,8 @@ import {
   json,
 } from "drizzle-orm/mysql-core";
 import type { ClausulaContrato } from "../shared/contratoClausulas";
+import type { MembroEquipe } from "../shared/equipe";
+import { FORMAS_PAGAMENTO, type ParcelamentoSalvo } from "../shared/pagamento";
 
 // ─── Users ────────────────────────────────────────────────────────────────────
 export const users = mysqlTable("users", {
@@ -83,6 +85,8 @@ export const agendamentos = mysqlTable("agendamentos", {
     .default("orcamento")
     .notNull(),
   observacoes: text("observacoes"),
+  /** Equipe do evento por instrumento (instrumento + músico opcional). Nulo = sem equipe. */
+  equipe: json("equipe").$type<MembroEquipe[]>(),
   googleCalendarEventId: varchar("google_calendar_event_id", { length: 255 }),
   /** Agenda do Google em que o evento foi gravado (para mover/excluir depois). */
   googleCalendarCalendarId: varchar("google_calendar_calendar_id", { length: 1024 }),
@@ -170,14 +174,9 @@ export const cobrancas = mysqlTable("cobrancas", {
   estado: varchar("estado", { length: 2 }).notNull(),
   valor: decimal("valor", { precision: 10, scale: 2 }).notNull(),
   condicaoPagamento: varchar("condicaoPagamento", { length: 255 }).notNull(),
-  formaPagamento: mysqlEnum("formaPagamento", [
-    "pix",
-    "dinheiro",
-    "cartao_credito",
-    "cartao_debito",
-    "transferencia",
-    "boleto",
-  ]).notNull(),
+  formaPagamento: mysqlEnum("formaPagamento", FORMAS_PAGAMENTO).notNull(),
+  /** Só na forma "parcelamento": entrada + parcelas (valores em reais). Nulo nas demais formas. */
+  parcelamento: json("parcelamento").$type<ParcelamentoSalvo>(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });

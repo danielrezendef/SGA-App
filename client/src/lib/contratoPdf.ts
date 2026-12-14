@@ -1,5 +1,6 @@
 import type { PDFReciboProps } from "@/components/PDFRecibo";
 import { VALORES_EXEMPLO } from "@shared/contratoClausulas";
+import { descreverParcelamento } from "@shared/pagamento";
 
 /** Dados que o contrato em PDF precisa (tudo menos o tipo de documento, as cláusulas e as imagens). */
 export type DadosContratoPDF = Pick<PDFReciboProps, "agendamento" | "cobranca" | "nomeEmpresa" | "contratada">;
@@ -39,6 +40,8 @@ export function contratadaDoContrato(
  */
 export function dadosContratoExemplo(contratada?: DadosContratoPDF["contratada"]): DadosContratoPDF {
   const ex = VALORES_EXEMPLO;
+  // Exemplo parcelado (30% de entrada + saldo), para a cláusula do pagamento aparecer completa.
+  const parcelamento = { entrada: "1050.00", parcelas: ["2450.00"] };
   return {
     nomeEmpresa: "SGA App",
     agendamento: {
@@ -49,6 +52,7 @@ export function dadosContratoExemplo(contratada?: DadosContratoPDF["contratada"]
       endereco: ex.local,
       valorServico: 3500,
       status: "confirmado",
+      equipe: [{ instrumento: "Voz" }, { instrumento: "Teclado" }],
     },
     cobranca: {
       id: 0,
@@ -56,8 +60,9 @@ export function dadosContratoExemplo(contratada?: DadosContratoPDF["contratada"]
       cpf: ex.cpf_contratante,
       endereco: ex.endereco_contratante,
       valor: 3500,
-      condicaoPagamento: ex.condicao_pagamento,
-      formaPagamento: ex.forma_pagamento,
+      condicaoPagamento: descreverParcelamento(105000, [245000]),
+      formaPagamento: "parcelamento",
+      parcelamento,
       createdAt: new Date(2026, 0, 1),
     },
     contratada:

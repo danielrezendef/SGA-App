@@ -5,10 +5,14 @@
  * - Cada agendamento guarda uma cópia das cláusulas (tabela contrato_agendamentos) na primeira
  *   vez que o contrato é gerado ou ajustado: assim, mudar o modelo não altera contratos antigos.
  * - O texto aceita campos automáticos entre chaves, ex.: {valor}. No PDF eles viram os dados
- *   do agendamento, em negrito.
+ *   do agendamento, em negrito. Um valor pode marcar só partes em negrito com **...**
+ *   (ex.: {pagamento}, que é uma frase inteira com os valores destacados).
  * - O título do contrato também é editável: é um item especial (tipo "titulo") que fica sempre
  *   em primeiro na lista, não muda de posição, não sai do contrato e não conta na numeração.
  */
+
+import { numeroPorExtenso, reaisPorExtenso } from "./extenso";
+import { formatarCentavos } from "./pagamento";
 
 export type ClausulaContrato = {
   /** Identificador estável (para ordenar/editar na tela). */
@@ -87,7 +91,15 @@ export const CAMPOS_CONTRATO = [
   { chave: "data_evento", label: "Data do evento", exemplo: "12/09/2026" },
   { chave: "horario", label: "Horário", exemplo: "16:00" },
   { chave: "local", label: "Local", exemplo: "Igreja Matriz, Itaúna - MG" },
-  { chave: "valor", label: "Valor", exemplo: "R$ 3.500,00" },
+  { chave: "valor", label: "Valor total", exemplo: "R$ 3.500,00" },
+  { chave: "valor_extenso", label: "Valor por extenso", exemplo: "três mil e quinhentos reais" },
+  { chave: "formacao", label: "Formação (instrumentos)", exemplo: "voz e teclado" },
+  {
+    chave: "pagamento",
+    label: "Pagamento (entrada e saldo)",
+    exemplo:
+      "O pagamento será realizado mediante uma entrada de 30% do valor total, correspondente a R$ 1.050,00 (mil e cinquenta reais), a ser quitada no ato da assinatura deste contrato, ficando o saldo restante de 70%, correspondente a R$ 2.450,00 (dois mil quatrocentos e cinquenta reais), a ser quitado até a semana de realização da cerimônia.",
+  },
   { chave: "forma_pagamento", label: "Forma de pagamento", exemplo: "PIX" },
   { chave: "condicao_pagamento", label: "Condição de pagamento", exemplo: "50% na assinatura e 50% no dia do evento" },
   { chave: "foro", label: "Foro", exemplo: "Itaúna - MG" },
@@ -99,6 +111,113 @@ export type ValoresCamposContrato = Record<CampoContrato, string>;
 const CHAVES_CAMPOS = new Set<string>(CAMPOS_CONTRATO.map(c => c.chave));
 
 const moedaFmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const percentualFmt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+
+/** Sem equipe informada no agendamento. */
+export const FORMACAO_SEM_EQUIPE = "músicos definida em comum acordo entre as partes";
+
+/** "R$ 600,00 (seiscentos reais)" */
+const valorComExtenso = (centavos: number) => `${formatarCentavos(centavos)} (${reaisPorExtenso(centavos)})`;
+
+const juntarLista = (itens: string[]) =>
+  itens.length <= 1 ? itens.join("") : `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}`;
+
+/** Siglas curtas digitadas em maiúscula (DJ, MC) ficam como estão; o resto vai para minúscula. */
+function instrumentoNaFrase(instrumento: string) {
+  return instrumento
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .map(p => (p.length <= 4 && p === p.toLocaleUpperCase("pt-BR") && /[A-Za-zÀ-ÿ]/.test(p) && p.length > 1 ? p : p.toLocaleLowerCase("pt-BR")))
+    .join(" ");
+}
+
+/** Plural simples de uma palavra (violino → violinos, acordeão → acordeões, vocal → vocais). */
+function plural(palavra: string) {
+  if (/ão$/.test(palavra)) return palavra.replace(/ão$/, "ões");
+  if (/[aeiouáéíóúâêô]$/i.test(palavra)) return `${palavra}s`;
+  if (/[rz]$/i.test(palavra)) return `${palavra}es`;
+  if (/l$/i.test(palavra)) return palavra.replace(/l$/, "is");
+  if (/m$/i.test(palavra)) return palavra.replace(/m$/, "ns");
+  return palavra;
+}
+
+/**
+ * Formação do contrato: só os instrumentos da equipe, nunca o nome dos músicos.
+ * Repetidos são contados: [Violino, Violino, Piano] → "2 violinos e piano".
+ */
+export function formacaoDaEquipe(equipe: ReadonlyArray<{ instrumento?: string | null }> | null | undefined): string {
+  const contagem = new Map<string, { nome: string; quantidade: number }>();
+  for (const membro of equipe ?? []) {
+    const nome = instrumentoNaFrase(membro?.instrumento ?? "");
+    if (!nome) continue;
+    const chave = nome.toLocaleLowerCase("pt-BR");
+    const atual = contagem.get(chave);
+    if (atual) atual.quantidade++;
+    else contagem.set(chave, { nome, quantidade: 1 });
+  }
+  if (contagem.size === 0) return FORMACAO_SEM_EQUIPE;
+  return juntarLista(
+    Array.from(contagem.values()).map(({ nome, quantidade }) => {
+      if (quantidade === 1) return nome;
+      // Plural só em nome de uma palavra; nos compostos ("back vocal") vai a quantidade entre parênteses.
+      return nome.includes(" ") ? `${nome} (${quantidade})` : `${quantidade} ${plural(nome)}`;
+    })
+  );
+}
+
+/** Percentual com até 2 casas: 30 → "30%", 28.57 → "28,57%". Em centésimos de ponto (3000 = 30%). */
+const percentual = (centesimos: number) => `${percentualFmt.format(centesimos / 100)}%`;
+
+/**
+ * Frase do pagamento ({pagamento}), com os valores em negrito (**...**).
+ * - Parcelamento: entrada (% e valor por extenso) no ato da assinatura + saldo restante.
+ * - Demais formas: o valor total na condição e na forma informadas.
+ */
+export function fraseDoPagamento(d: {
+  valorCentavos: number;
+  formaPagamento: string;
+  condicaoPagamento: string;
+  parcelamento?: { entrada: number; parcelas: number[] } | null;
+}): string {
+  const p = d.parcelamento;
+  if (p && p.parcelas.length > 0 && d.valorCentavos > 0) {
+    const saldo = d.valorCentavos - p.entrada;
+    // Percentuais em centésimos de ponto; o do saldo é o que falta para 100% (somam sempre 100%).
+    const pctEntrada = Math.round((p.entrada * 10000) / d.valorCentavos);
+    const pctSaldo = 10000 - pctEntrada;
+    const inicio =
+      `O pagamento será realizado mediante uma entrada de **${percentual(pctEntrada)}** do valor total, ` +
+      `correspondente a **${valorComExtenso(p.entrada)}**, a ser quitada no ato da assinatura deste contrato, ` +
+      `ficando o saldo restante de **${percentual(pctSaldo)}**, correspondente a **${valorComExtenso(saldo)}**, `;
+    const prazo = "até a semana de realização da cerimônia.";
+    if (p.parcelas.length === 1) return `${inicio}a ser quitado ${prazo}`;
+
+    const n = p.parcelas.length;
+    const qtd = `${n} (${numeroPorExtenso(n, "feminino")}) parcelas`;
+    const iguais = p.parcelas.every(v => v === p.parcelas[0]);
+    if (iguais) return `${inicio}a ser quitado em **${qtd} de ${valorComExtenso(p.parcelas[0])}** cada, ${prazo}`;
+    // Valores diferentes: agrupa os iguais seguidos ("2 de R$ 833,33 e 1 de R$ 833,34").
+    const grupos: { quantidade: number; valor: number }[] = [];
+    for (const valor of p.parcelas) {
+      const ultimo = grupos[grupos.length - 1];
+      if (ultimo && ultimo.valor === valor) ultimo.quantidade++;
+      else grupos.push({ quantidade: 1, valor });
+    }
+    const detalhes = juntarLista(grupos.map(g => `**${g.quantidade} de ${valorComExtenso(g.valor)}**`));
+    return `${inicio}a ser quitado em **${qtd}**, sendo ${detalhes}, ${prazo}`;
+  }
+  return `O pagamento do valor total será realizado por meio de **${d.formaPagamento}**, na seguinte condição: **${d.condicaoPagamento}**.`;
+}
+
+/** Trechos de um valor com **negrito**: [{ texto, negrito }]. Sem marcação, tudo em negrito. */
+export function trechosDoValor(valor: string): { texto: string; negrito: boolean }[] {
+  if (!valor.includes("**")) return [{ texto: valor, negrito: true }];
+  return valor
+    .split("**")
+    .map((texto, i) => ({ texto, negrito: i % 2 === 1 }))
+    .filter(t => t.texto !== "");
+}
 
 /**
  * Valores reais dos campos automáticos, a partir dos dados do agendamento, da cobrança e da
@@ -117,7 +236,12 @@ export function montarValoresCampos(d: {
   formaPagamento: string;
   condicaoPagamento: string;
   foro: string;
+  /** Equipe do agendamento (só o instrumento entra no contrato). */
+  equipe?: ReadonlyArray<{ instrumento?: string | null }> | null;
+  /** Parcelamento em centavos, quando a forma é "parcelamento". */
+  parcelamento?: { entrada: number; parcelas: number[] } | null;
 }): ValoresCamposContrato {
+  const valorCentavos = Math.round(d.valor * 100);
   return {
     contratante: d.contratante,
     cpf_contratante: d.cpfContratante,
@@ -128,6 +252,14 @@ export function montarValoresCampos(d: {
     horario: d.horario,
     local: d.local,
     valor: moedaFmt.format(d.valor),
+    valor_extenso: reaisPorExtenso(valorCentavos),
+    formacao: formacaoDaEquipe(d.equipe),
+    pagamento: fraseDoPagamento({
+      valorCentavos,
+      formaPagamento: d.formaPagamento,
+      condicaoPagamento: d.condicaoPagamento,
+      parcelamento: d.parcelamento,
+    }),
     forma_pagamento: d.formaPagamento,
     condicao_pagamento: d.condicaoPagamento,
     foro: d.foro,
@@ -159,7 +291,7 @@ export const CLAUSULAS_PADRAO: ClausulaContrato[] = [
     id: "pagamento",
     secao: "DO PAGAMENTO",
     texto:
-      "A CONTRATANTE pagará à CONTRATADA a quantia de {valor} em razão da prestação dos serviços musicais. Este pagamento será realizado em {condicao_pagamento}, por meio de {forma_pagamento}.",
+      "A CONTRATANTE pagará à CONTRATADA a quantia total de {valor} ({valor_extenso}) pela prestação dos serviços musicais, compreendendo a formação de {formacao}, incluindo o fornecimento de equipamentos completos de sonorização, adequados e necessários para atender à cerimônia. {pagamento}",
     ativa: true,
   },
   {

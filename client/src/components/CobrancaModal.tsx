@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -15,7 +15,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, CreditCard } from "lucide-react";
+import { Loader2, CreditCard, RotateCcw } from "lucide-react";
+import {
+  FORMAS_PAGAMENTO,
+  FORMA_PAGAMENTO_LABELS,
+  PARCELAS_MAX,
+  PARCELAS_MIN,
+  centavosParaValor,
+  descreverParcelamento,
+  distribuirParcelas,
+  erroParcelamento,
+  formatarCentavos,
+  lerParcelamento,
+  paraCentavos,
+} from "@shared/pagamento";
 
 const schema = z.object({
   nomeResponsavel: z.string().min(1, "Nome obrigatório"),
@@ -27,12 +40,25 @@ const schema = z.object({
   bairro: z.string().min(1, "Bairro obrigatório"),
   cidade: z.string().min(1, "Cidade obrigatória"),
   estado: z.string().min(2, "Estado obrigatório").max(2),
-  valor: z.string().min(1, "Valor obrigatório"),
-  condicaoPagamento: z.string().min(1, "Condição de pagamento obrigatória"),
-  formaPagamento: z.enum(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto"]),
+  valor: z.string().min(1, "Valor total obrigatório"),
+  condicaoPagamento: z.string().optional(),
+  formaPagamento: z.enum(FORMAS_PAGAMENTO),
+}).superRefine((dados, ctx) => {
+  // No parcelamento a condição é gerada pelas parcelas; nas demais formas é digitada.
+  if (dados.formaPagamento !== "parcelamento" && !dados.condicaoPagamento?.trim()) {
+    ctx.addIssue({ code: "custom", path: ["condicaoPagamento"], message: "Condição de pagamento obrigatória" });
+  }
 });
 
 type FormData = z.infer<typeof schema>;
+
+const QUANTIDADE_PADRAO = 2;
+
+/** Só números e um separador decimal (vírgula vira ponto), com até 2 casas. */
+function limparValor(valor: string): string {
+  const [inteiro = "", ...decimais] = valor.replace(",", ".").replace(/[^\d.]/g, "").split(".");
+  return decimais.length > 0 ? `${inteiro}.${decimais.join("").slice(0, 2)}` : inteiro;
+}
 
 type Props = {
   open: boolean;
@@ -47,7 +73,13 @@ type Props = {
 export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId, cobranca, agendamento, onDownloadPDF }: Props) {
   const isEdit = !!cobranca;
   const [isSearchingCep, setIsSearchingCep] = useState(false);
-  
+  // Parcelamento: entrada + quantidade de parcelas; `ajustes` guarda as parcelas digitadas à mão
+  // (as demais dividem o que falta para fechar o valor total).
+  const [entrada, setEntrada] = useState("");
+  const [quantidade, setQuantidade] = useState(QUANTIDADE_PADRAO);
+  const [ajustes, setAjustes] = useState<Record<number, string>>({});
+  const [mostrarErroParcelas, setMostrarErroParcelas] = useState(false);
+
   const {
     register,
     handleSubmit,
@@ -72,7 +104,7 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
         cidade: cobranca.cidade || "",
         estado: cobranca.estado || "",
         valor: cobranca.valor?.toString(),
-        condicaoPagamento: cobranca.condicaoPagamento,
+        condicaoPagamento: cobranca.formaPagamento === "parcelamento" ? "" : cobranca.condicaoPagamento,
         formaPagamento: cobranca.formaPagamento,
       });
     } else {
@@ -81,6 +113,25 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
         valor: agendamento?.valorServico?.toString() || "",
       });
     }
+    // Parcelamento salvo: volta a entrada e a quantidade; parcelas que não batem com a divisão
+    // automática ficam como ajustes manuais.
+    const salvo = cobranca?.formaPagamento === "parcelamento" ? lerParcelamento(cobranca.parcelamento) : null;
+    if (salvo) {
+      const total = paraCentavos(cobranca.valor?.toString()) ?? 0;
+      const automaticas = distribuirParcelas(total - salvo.entrada, salvo.parcelas.map(() => null));
+      const manuais: Record<number, string> = {};
+      salvo.parcelas.forEach((valor, i) => {
+        if (valor !== automaticas[i]) manuais[i] = centavosParaValor(valor);
+      });
+      setEntrada(centavosParaValor(salvo.entrada));
+      setQuantidade(salvo.parcelas.length);
+      setAjustes(manuais);
+    } else {
+      setEntrada("");
+      setQuantidade(QUANTIDADE_PADRAO);
+      setAjustes({});
+    }
+    setMostrarErroParcelas(false);
   }, [cobranca, open, reset, agendamento]);
 
   const createMutation = trpc.cobrancas.create.useMutation({
@@ -107,16 +158,67 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
     onError: (err) => toast.error(err.message),
   });
 
-  const onSubmit = (data: FormData) => {
-    if (isEdit) {
-      updateMutation.mutate({ agendamentoId, ...data });
-    } else {
-      createMutation.mutate({ agendamentoId, ...data });
-    }
-  };
-
   const isPending = createMutation.isPending || updateMutation.isPending;
   const formaPagamento = watch("formaPagamento");
+  const valorTotal = watch("valor");
+  const parcelado = formaPagamento === "parcelamento";
+
+  // Parcelas calculadas a cada mudança no valor total, na entrada, na quantidade ou num ajuste.
+  const plano = useMemo(() => {
+    const total = paraCentavos(valorTotal);
+    const entradaC = paraCentavos(entrada);
+    const fixas = Array.from({ length: quantidade }, (_, i) =>
+      ajustes[i] !== undefined ? paraCentavos(ajustes[i]) ?? 0 : null
+    );
+    const podeCalcular = total !== null && entradaC !== null && total > entradaC;
+    // Ajustes que passam do total não deixam as outras parcelas negativas: ficam em zero e o
+    // aviso diz quanto a soma passou.
+    const automaticas = podeCalcular
+      ? distribuirParcelas(total - entradaC, fixas).map((valor, i) => (fixas[i] === null ? Math.max(0, valor) : valor))
+      : fixas.map(() => null);
+    const parcelas = fixas.map((_, i) => (ajustes[i] !== undefined ? paraCentavos(ajustes[i]) : automaticas[i]));
+    const erro = erroParcelamento(total, entradaC, parcelas);
+    const soma = (entradaC ?? 0) + parcelas.reduce<number>((s, p) => s + (p ?? 0), 0);
+    return {
+      total,
+      entrada: entradaC,
+      automaticas,
+      parcelas,
+      soma,
+      erro,
+      condicao: erro ? "" : descreverParcelamento(entradaC as number, parcelas as number[]),
+    };
+  }, [valorTotal, entrada, quantidade, ajustes]);
+
+  const mudarQuantidade = (nova: number) => {
+    setQuantidade(nova);
+    setAjustes(atual => Object.fromEntries(Object.entries(atual).filter(([i]) => Number(i) < nova)));
+  };
+
+  const onSubmit = (data: FormData) => {
+    let payload: typeof data & { parcelamento: { entrada: string; parcelas: string[] } | null };
+    if (data.formaPagamento === "parcelamento") {
+      if (plano.erro) {
+        setMostrarErroParcelas(true);
+        return;
+      }
+      payload = {
+        ...data,
+        condicaoPagamento: plano.condicao,
+        parcelamento: {
+          entrada: centavosParaValor(plano.entrada as number),
+          parcelas: (plano.parcelas as number[]).map(centavosParaValor),
+        },
+      };
+    } else {
+      payload = { ...data, parcelamento: null };
+    }
+    if (isEdit) {
+      updateMutation.mutate({ agendamentoId, ...payload });
+    } else {
+      createMutation.mutate({ agendamentoId, ...payload });
+    }
+  };
 
   const handleCpfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let v = e.target.value.replace(/\D/g, "").slice(0, 11);
@@ -249,8 +351,16 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="valor">Valor *</Label>
-              <Input id="valor" placeholder="Ex: 3500.00" {...register("valor")} />
+              <Label htmlFor="valor">Valor Total *</Label>
+              <Input
+                id="valor"
+                inputMode="decimal"
+                placeholder="Ex: 3500.00"
+                {...register("valor")}
+                onInput={(event) => {
+                  event.currentTarget.value = limparValor(event.currentTarget.value);
+                }}
+              />
               {errors.valor && <p className="text-xs text-destructive">{errors.valor.message}</p>}
             </div>
 
@@ -264,29 +374,130 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
                   <SelectValue placeholder="Selecione..." />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="pix">PIX</SelectItem>
-                  <SelectItem value="dinheiro">Dinheiro</SelectItem>
-                  <SelectItem value="cartao_credito">Cartão de Crédito</SelectItem>
-                  <SelectItem value="cartao_debito">Cartão de Dezbito</SelectItem>
-                  <SelectItem value="transferencia">Transferência Bancária</SelectItem>
-                  <SelectItem value="boleto">Boleto</SelectItem>
+                  {FORMAS_PAGAMENTO.map(forma => (
+                    <SelectItem key={forma} value={forma}>{FORMA_PAGAMENTO_LABELS[forma]}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               {errors.formaPagamento && <p className="text-xs text-destructive">{errors.formaPagamento.message}</p>}
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="condicaoPagamento">Condição de Pagamento *</Label>
-              <Input
-                id="condicaoPagamento"
-                placeholder="Ex: 50% entrada + 50% no dia"
-                {...register("condicaoPagamento")}
-              />
-              {errors.condicaoPagamento && <p className="text-xs text-destructive">{errors.condicaoPagamento.message}</p>}
-            </div>
+            {parcelado ? (
+              <>
+                {/* Parcelamento: sempre entrada + N parcelas, somando o valor total. */}
+                <div className="space-y-4 rounded-[1.25rem] border border-border/70 bg-card/60 p-4 md:col-span-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="entrada">Valor da Entrada *</Label>
+                      <Input
+                        id="entrada"
+                        inputMode="decimal"
+                        placeholder="Ex: 1000.00"
+                        value={entrada}
+                        onChange={(e) => setEntrada(limparValor(e.target.value))}
+                        aria-invalid={mostrarErroParcelas && plano.erro?.includes("entrada") ? true : undefined}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Parcelas após a Entrada *</Label>
+                      <Select value={String(quantidade)} onValueChange={(v) => mudarQuantidade(Number(v))}>
+                        <SelectTrigger aria-label="Quantidade de parcelas após a entrada">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Array.from({ length: PARCELAS_MAX - PARCELAS_MIN + 1 }, (_, i) => i + PARCELAS_MIN).map(n => (
+                            <SelectItem key={n} value={String(n)}>
+                              {n} {n === 1 ? "parcela" : "parcelas"}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="eyebrow text-[0.62rem]">{quantidade + 1}x · entrada + {quantidade}</p>
+                      {Object.keys(ajustes).length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 shrink-0 whitespace-nowrap px-2 text-xs"
+                          onClick={() => setAjustes({})}
+                          title="Dividir de novo o restante igualmente"
+                        >
+                          <RotateCcw className="size-3.5" /> Recalcular
+                        </Button>
+                      )}
+                    </div>
+                    <ul className="mt-2 divide-y divide-border/60">
+                      <li className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+                        <span className="text-sm text-muted-foreground">Entrada</span>
+                        <span className="text-sm font-medium tabular">
+                          {plano.entrada !== null ? formatarCentavos(plano.entrada) : "—"}
+                        </span>
+                      </li>
+                      {Array.from({ length: quantidade }, (_, i) => {
+                        const automatica = plano.automaticas[i];
+                        return (
+                          <li key={i} className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+                            <Label htmlFor={`parcela-${i}`} className="font-normal text-muted-foreground whitespace-nowrap">
+                              Parcela {i + 1}
+                            </Label>
+                            <Input
+                              id={`parcela-${i}`}
+                              inputMode="decimal"
+                              className="h-9 w-32 text-right tabular sm:w-40"
+                              placeholder="0.00"
+                              value={ajustes[i] ?? (automatica !== null && automatica !== undefined ? centavosParaValor(automatica) : "")}
+                              onChange={(e) => {
+                                const valor = limparValor(e.target.value);
+                                setAjustes(atual => ({ ...atual, [i]: valor }));
+                              }}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <div className="mt-1 flex items-center justify-between gap-3 border-t border-border/70 pt-3">
+                      <span className="text-sm font-medium">Total</span>
+                      <span className="text-sm font-medium tabular">
+                        {formatarCentavos(plano.soma)}
+                        {plano.total !== null && plano.soma !== plano.total && (
+                          <span className="text-muted-foreground"> de {formatarCentavos(plano.total)}</span>
+                        )}
+                      </span>
+                    </div>
+                    {plano.erro && (mostrarErroParcelas || plano.entrada !== null) && (
+                      <p className="mt-2 text-xs text-destructive">{plano.erro}</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* A condição de pagamento continua existindo: no parcelamento ela é preenchida sozinha. */}
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label>Condição de Pagamento</Label>
+                  <p className="min-h-10 rounded-xl border border-input bg-muted/40 px-3.5 py-2.5 text-sm break-words text-muted-foreground">
+                    {plano.condicao || "Preenchida automaticamente a partir das parcelas"}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-1.5">
+                <Label htmlFor="condicaoPagamento">Condição de Pagamento *</Label>
+                <Input
+                  id="condicaoPagamento"
+                  placeholder="Ex: 50% entrada + 50% no dia"
+                  {...register("condicaoPagamento")}
+                />
+                {errors.condicaoPagamento && <p className="text-xs text-destructive">{errors.condicaoPagamento.message}</p>}
+              </div>
+            )}
           </div>
 
-          <div className="flex justify-end gap-3 pt-4">
+          {/* Abaixo de 400px "Cancelar" + "Confirmar agendamento" não cabem lado a lado: empilha (Confirmar em cima). */}
+          <div className="flex flex-col-reverse gap-3 pt-4 min-[400px]:flex-row min-[400px]:justify-end">
             <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
               Cancelar
             </Button>

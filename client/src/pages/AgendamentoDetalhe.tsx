@@ -26,6 +26,7 @@ import {
   Download,
   Loader2,
   ListMusic,
+  Users,
 } from "lucide-react";
 import {
   Select,
@@ -44,6 +45,8 @@ import CobrancaModal from "@/components/CobrancaModal";
 import PageHeader, { SectionLabel } from "@/components/PageHeader";
 import AjusteClausulasDialog from "@/components/contrato/AjusteClausulasDialog";
 import { contratadaDoContrato, enderecoCompleto, type DadosContratoPDF } from "@/lib/contratoPdf";
+import { normalizarEquipe } from "@shared/equipe";
+import { formatarCentavos, labelFormaPagamento, lerParcelamento } from "@shared/pagamento";
 
 function formatCurrency(value: string | number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));
@@ -52,15 +55,6 @@ function formatCurrency(value: string | number) {
 function formatDateSafe(value: string | Date | null | undefined, fmt: string) {
   return formatDateSafeShared(value, fmt);
 }
-
-const FORMA_PAGAMENTO_LABELS: Record<string, string> = {
-  pix: "PIX",
-  dinheiro: "Dinheiro",
-  cartao_credito: "Cartão de Crédito",
-  cartao_debito: "Cartão de Débito",
-  transferencia: "Transferência Bancária",
-  boleto: "Boleto",
-};
 
 const esperar = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 
@@ -236,6 +230,8 @@ export default function AgendamentoDetalhe() {
   }
 
   const cobranca = data.cobranca;
+  const equipe = normalizarEquipe(data.equipe);
+  const parcelamento = cobranca?.formaPagamento === "parcelamento" ? lerParcelamento(cobranca.parcelamento) : null;
   const canAddCobranca = !cobranca;
   const canEditCobranca = !!cobranca;
   const canUseContracts = Boolean(user?.gerarContratoAutomaticamente);
@@ -387,6 +383,21 @@ export default function AgendamentoDetalhe() {
                 value={formatCurrency(data.valorServico)}
                 valueClass={`${getStatusAccentClass("confirmado")} font-medium text-base tabular`}
               />
+              {equipe.length > 0 && (
+                <>
+                  <Separator />
+                  <InfoItem icon={<Users className="w-4 h-4" />} label="Equipe">
+                    <ul className="mt-1 space-y-1">
+                      {equipe.map((membro, indice) => (
+                        <li key={indice} className="text-sm break-words">
+                          <span className="font-medium">{membro.instrumento}</span>
+                          {membro.musico && <span className="text-muted-foreground"> · {membro.musico}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </InfoItem>
+                </>
+              )}
               {data.observacoes && (
                 <>
                   <Separator />
@@ -428,16 +439,37 @@ export default function AgendamentoDetalhe() {
                     <InfoItem icon={<BadgeCheck className="w-4 h-4" />} label="CPF" value={cobranca.cpf} />
                     <InfoItem
                       icon={<DollarSign className="w-4 h-4" />}
-                      label="Valor Cobrado"
+                      label="Valor Total"
                       value={formatCurrency(cobranca.valor)}
                       valueClass={`${getStatusAccentClass("confirmado")} font-medium text-base tabular`}
                     />
                     <InfoItem
                       icon={<CreditCard className="w-4 h-4" />}
                       label="Forma de Pagamento"
-                      value={FORMA_PAGAMENTO_LABELS[cobranca.formaPagamento] ?? cobranca.formaPagamento}
+                      value={labelFormaPagamento(cobranca.formaPagamento)}
                     />
-                    <InfoItem icon={<FileText className="w-4 h-4" />} label="Condição de Pagamento" value={cobranca.condicaoPagamento} />
+                    {/* Condição e parcelas ocupam a linha toda: o texto do parcelamento é longo. */}
+                    <div className="sm:col-span-2">
+                      <InfoItem icon={<FileText className="w-4 h-4" />} label="Condição de Pagamento" value={cobranca.condicaoPagamento} />
+                    </div>
+                    {parcelamento && (
+                      <div className="sm:col-span-2">
+                        <InfoItem icon={<CreditCard className="w-4 h-4" />} label="Parcelas">
+                          <ul className="mt-1 space-y-1">
+                            <li className="flex flex-wrap justify-between gap-x-4 text-sm">
+                              <span className="whitespace-nowrap text-muted-foreground">Entrada</span>
+                              <span className="whitespace-nowrap font-medium tabular">{formatarCentavos(parcelamento.entrada)}</span>
+                            </li>
+                            {parcelamento.parcelas.map((valor, i) => (
+                              <li key={i} className="flex flex-wrap justify-between gap-x-4 text-sm">
+                                <span className="whitespace-nowrap text-muted-foreground">Parcela {i + 1}</span>
+                                <span className="whitespace-nowrap font-medium tabular">{formatarCentavos(valor)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </InfoItem>
+                      </div>
+                    )}
                   </div>
                     <InfoItem 
                       icon={<MapPin className="w-4 h-4" />} 
@@ -616,11 +648,14 @@ function InfoItem({
   label,
   value,
   valueClass = "",
+  children,
 }: {
   icon: React.ReactNode;
   label: string;
-  value: string;
+  value?: string;
   valueClass?: string;
+  /** Conteúdo próprio no lugar do valor (ex.: a lista da equipe). */
+  children?: React.ReactNode;
 }) {
   return (
     <div className="flex gap-3">
@@ -629,7 +664,7 @@ function InfoItem({
       </div>
       <div className="min-w-0">
         <p className="text-[0.65rem] uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-        <p className={`text-sm mt-0.5 break-words ${valueClass || "font-medium"}`}>{value}</p>
+        {children ?? <p className={`text-sm mt-0.5 break-words ${valueClass || "font-medium"}`}>{value}</p>}
       </div>
     </div>
   );

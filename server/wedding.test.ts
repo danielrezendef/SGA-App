@@ -224,6 +224,49 @@ describe("agendamentos.create", () => {
       valorServico: "R$ 8.000,00",
     })).rejects.toThrow("Valor do serviço deve conter somente números");
   });
+
+  it("saves the team by instrument, trimming text and dropping blank rows", async () => {
+    vi.mocked(db.createAgendamento).mockResolvedValue(undefined as any);
+
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+    await caller.agendamentos.create({
+      descricao: "Casamento Carla e Pedro",
+      dataEvento: "2026-08-20",
+      horario: "17:00",
+      enderecoCerimonia: "Fazenda Boa Vista",
+      valorServico: "8000.00",
+      equipe: [
+        { instrumento: "  Violino ", musico: " Ana  Souza " },
+        { instrumento: "", musico: "" },
+        { instrumento: "Piano", musico: "" },
+        { instrumento: "Voz" },
+      ],
+    });
+
+    expect(db.createAgendamento).toHaveBeenCalledWith(
+      expect.objectContaining({
+        equipe: [
+          { instrumento: "Violino", musico: "Ana Souza" },
+          { instrumento: "Piano" },
+          { instrumento: "Voz" },
+        ],
+      })
+    );
+  });
+
+  it("rejects a musician without an instrument", async () => {
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+
+    await expect(caller.agendamentos.create({
+      descricao: "Casamento Carla e Pedro",
+      dataEvento: "2026-08-20",
+      horario: "17:00",
+      enderecoCerimonia: "Fazenda Boa Vista",
+      valorServico: "8000.00",
+      equipe: [{ instrumento: " ", musico: "Ana" }],
+    })).rejects.toThrow("Informe o instrumento de cada músico da equipe");
+    expect(db.createAgendamento).not.toHaveBeenCalled();
+  });
 });
 
 describe("agendamentos.update", () => {
@@ -269,6 +312,19 @@ describe("agendamentos.update", () => {
     });
     expect(result?.status).toBe("confirmado");
     expect(googleCalendar.syncAgendamentoToGoogleCalendar).toHaveBeenCalledWith(updatedAgendamento);
+  });
+
+  it("clears the team when every row is removed", async () => {
+    vi.mocked(db.getAgendamentoById).mockResolvedValue({
+      ...existingAgendamento,
+      equipe: [{ instrumento: "Violino", musico: "Ana" }],
+    } as any);
+    vi.mocked(db.updateAgendamento).mockResolvedValue({ ...existingAgendamento, equipe: null } as any);
+
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+    await caller.agendamentos.update({ id: 1, equipe: [{ instrumento: "", musico: "" }] });
+
+    expect(db.updateAgendamento).toHaveBeenCalledWith(1, { equipe: null });
   });
 
   it("does not allow editing another user's appointment", async () => {
@@ -503,6 +559,122 @@ describe("cobrancas.create", () => {
       "confirmado"
     );
     expect(db.createContrato).not.toHaveBeenCalled();
+  });
+});
+
+describe("cobrancas: parcelamento", () => {
+  const agendamento = {
+    id: 1,
+    userId: 1,
+    descricao: "Casamento Ana e Joao",
+    dataEvento: new Date(),
+    horario: "16:00:00",
+    enderecoCerimonia: "Igreja",
+    valorServico: "3500.00",
+    status: "orcamento" as const,
+    observacoes: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  const dadosCliente = {
+    agendamentoId: 1,
+    nomeResponsavel: "Cliente da Silva",
+    cpf: "123.456.789-00",
+    rua: "Rua A",
+    numero: "123",
+    bairro: "Centro",
+    cidade: "Itauna",
+    estado: "MG",
+  };
+
+  it("saves the installments and generates the payment condition from them", async () => {
+    vi.mocked(db.getAgendamentoById).mockResolvedValue(agendamento as any);
+    vi.mocked(db.getCobrancaByAgendamentoId).mockResolvedValueOnce(undefined);
+    vi.mocked(db.createCobranca).mockResolvedValue({ id: 1 } as any);
+
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+    await caller.cobrancas.create({
+      ...dadosCliente,
+      valor: "3500.00",
+      formaPagamento: "parcelamento",
+      condicaoPagamento: "texto antigo ignorado",
+      parcelamento: { entrada: "1000", parcelas: ["833.33", "833.33", "833.34"] },
+    });
+
+    expect(db.createCobranca).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formaPagamento: "parcelamento",
+        condicaoPagamento: "entrada de R$\u00a01.000,00 + 2 parcelas de R$\u00a0833,33 e 1 parcela de R$\u00a0833,34",
+        parcelamento: { entrada: "1000.00", parcelas: ["833.33", "833.33", "833.34"] },
+      }),
+      "confirmado"
+    );
+  });
+
+  it("rejects installments that do not add up to the total value", async () => {
+    vi.mocked(db.getAgendamentoById).mockResolvedValue(agendamento as any);
+    vi.mocked(db.getCobrancaByAgendamentoId).mockResolvedValueOnce(undefined);
+
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+    await expect(caller.cobrancas.create({
+      ...dadosCliente,
+      valor: "3500.00",
+      formaPagamento: "parcelamento",
+      parcelamento: { entrada: "1000.00", parcelas: ["1000.00", "1000.00"] },
+    })).rejects.toThrow("Faltam");
+    expect(db.createCobranca).not.toHaveBeenCalled();
+  });
+
+  it("requires a typed condition for the other payment methods", async () => {
+    vi.mocked(db.getAgendamentoById).mockResolvedValue(agendamento as any);
+    vi.mocked(db.getCobrancaByAgendamentoId).mockResolvedValueOnce(undefined);
+
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+    await expect(caller.cobrancas.create({
+      ...dadosCliente,
+      valor: "3500.00",
+      formaPagamento: "pix",
+      condicaoPagamento: "  ",
+    })).rejects.toThrow("Condição de pagamento obrigatória");
+  });
+
+  it("clears the installments when switching from parcelamento to another method", async () => {
+    vi.mocked(db.getAgendamentoById).mockResolvedValue(agendamento as any);
+    vi.mocked(db.getCobrancaByAgendamentoId).mockResolvedValue({
+      valor: "3500.00",
+      formaPagamento: "parcelamento",
+      condicaoPagamento: "entrada de R$ 1.000,00 + 1 parcela de R$ 2.500,00",
+      parcelamento: { entrada: "1000.00", parcelas: ["2500.00"] },
+    } as any);
+    vi.mocked(db.updateCobranca).mockResolvedValue({ id: 1 } as any);
+
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+    await caller.cobrancas.update({
+      agendamentoId: 1,
+      formaPagamento: "pix",
+      condicaoPagamento: "À vista",
+      parcelamento: null,
+    });
+
+    expect(db.updateCobranca).toHaveBeenCalledWith(1, {
+      formaPagamento: "pix",
+      condicaoPagamento: "À vista",
+      parcelamento: null,
+    });
+  });
+
+  it("rejects changing only the total when the saved installments no longer add up", async () => {
+    vi.mocked(db.getAgendamentoById).mockResolvedValue(agendamento as any);
+    vi.mocked(db.getCobrancaByAgendamentoId).mockResolvedValue({
+      valor: "3500.00",
+      formaPagamento: "parcelamento",
+      condicaoPagamento: "entrada de R$ 1.000,00 + 1 parcela de R$ 2.500,00",
+      parcelamento: { entrada: "1000.00", parcelas: ["2500.00"] },
+    } as any);
+
+    const caller = appRouter.createCaller(makeCtx({ id: 1, role: "user" }));
+    await expect(caller.cobrancas.update({ agendamentoId: 1, valor: "4000.00" })).rejects.toThrow("Faltam");
+    expect(db.updateCobranca).not.toHaveBeenCalled();
   });
 });
 

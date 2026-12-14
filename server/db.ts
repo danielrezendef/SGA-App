@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/mysql2";
 import { parseDateSafe } from "../shared/dateUtils";
 import { agendamentos, cobrancas, contratos, InsertUser, users, Contrato, InsertContrato, repertorios, contratoModelos, contratoAgendamentos } from "../drizzle/schema";
 import { clausulasPadrao, normalizarClausulas, type ClausulaContrato } from "../shared/contratoClausulas";
+import type { MembroEquipe } from "../shared/equipe";
 import { ENV } from "./_core/env";
 
 // Keep image bytes out of routine user/session reads.
@@ -417,6 +418,7 @@ export async function createAgendamento(data: {
   enderecoCerimonia: string;
   valorServico: string;
   observacoes?: string;
+  equipe?: MembroEquipe[] | null;
 }) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -442,6 +444,7 @@ export async function updateAgendamento(
     valorServico: string;
     status: "orcamento" | "confirmado" | "concluido";
     observacoes: string;
+    equipe: MembroEquipe[] | null;
   }>
 ) {
   const db = await getDb();

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { trpc } from "@/lib/trpc";
@@ -16,8 +16,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 import { toISODateString } from "@shared/dateUtils";
+import {
+  EQUIPE_MAX_INSTRUMENTO,
+  EQUIPE_MAX_MEMBROS,
+  EQUIPE_MAX_MUSICO,
+  type MembroEquipe,
+} from "@shared/equipe";
 
 const valorServicoSchema = z
   .string()
@@ -32,6 +38,17 @@ const schema = z.object({
   valorServico: valorServicoSchema,
   status: z.enum(["orcamento", "confirmado", "concluido"]).optional(),
   observacoes: z.string().optional(),
+  // Equipe por instrumento. Linhas totalmente em branco são ignoradas ao salvar.
+  equipe: z
+    .array(z.object({ instrumento: z.string(), musico: z.string() }))
+    .max(EQUIPE_MAX_MEMBROS)
+    .superRefine((linhas, ctx) => {
+      linhas.forEach((linha, indice) => {
+        if (!linha.instrumento.trim() && linha.musico.trim()) {
+          ctx.addIssue({ code: "custom", path: [indice, "instrumento"], message: "Informe o instrumento" });
+        }
+      });
+    }),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -43,6 +60,10 @@ type Props = {
   agendamento?: any;
   dataInicial?: Date | string;
 };
+
+function equipeParaFormulario(equipe: MembroEquipe[] | null | undefined): FormData["equipe"] {
+  return (equipe ?? []).map(membro => ({ instrumento: membro.instrumento, musico: membro.musico ?? "" }));
+}
 
 function toDateInputValue(dataEvento: unknown): string {
   return toISODateString(dataEvento as any);
@@ -59,6 +80,7 @@ export default function AgendamentoModal({ open, onClose, onSuccess, agendamento
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -68,8 +90,11 @@ export default function AgendamentoModal({ open, onClose, onSuccess, agendamento
     resolver: zodResolver(schema),
     defaultValues: {
       status: "orcamento",
+      equipe: [],
     },
   });
+
+  const equipe = useFieldArray({ control, name: "equipe" });
 
   useEffect(() => {
     if (agendamento) {
@@ -81,11 +106,13 @@ export default function AgendamentoModal({ open, onClose, onSuccess, agendamento
         valorServico: agendamento.valorServico,
         status: agendamento.status,
         observacoes: agendamento.observacoes ?? "",
+        equipe: equipeParaFormulario(agendamento.equipe),
       });
     } else {
       reset({ 
         status: "orcamento",
         dataEvento: dataInicial ? toDateInputValue(dataInicial) : "",
+        equipe: [],
       });
     }
   }, [agendamento, dataInicial, open]);
@@ -193,6 +220,71 @@ export default function AgendamentoModal({ open, onClose, onSuccess, agendamento
             )}
           </div>
 
+          {/* Equipe: instrumento + músico (opcional). Vazia, mostra só o botão de adicionar. */}
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <Label id="equipe-label">Equipe</Label>
+              <span className="text-xs text-muted-foreground">Opcional</span>
+            </div>
+            {equipe.fields.length > 0 && (
+              <ul className="space-y-2" aria-labelledby="equipe-label">
+                {equipe.fields.map((field, indice) => {
+                  const erroInstrumento = errors.equipe?.[indice]?.instrumento?.message;
+                  return (
+                    // No celular o instrumento fica em cima do músico, agrupados num cartão;
+                    // a partir de sm ficam lado a lado, na mesma linha do botão de remover.
+                    <li
+                      key={field.id}
+                      className="flex items-start gap-2 rounded-[1.25rem] border border-border/70 bg-card/60 p-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0"
+                    >
+                      <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="min-w-0 space-y-1">
+                          <Input
+                            placeholder="Instrumento"
+                            aria-label={`Instrumento ${indice + 1}`}
+                            aria-invalid={erroInstrumento ? true : undefined}
+                            maxLength={EQUIPE_MAX_INSTRUMENTO}
+                            autoComplete="off"
+                            {...register(`equipe.${indice}.instrumento`)}
+                          />
+                          {erroInstrumento && <p className="text-xs text-destructive">{erroInstrumento}</p>}
+                        </div>
+                        <Input
+                          placeholder="Músico (opcional)"
+                          aria-label={`Músico ${indice + 1}`}
+                          maxLength={EQUIPE_MAX_MUSICO}
+                          autoComplete="off"
+                          {...register(`equipe.${indice}.musico`)}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => equipe.remove(indice)}
+                        title="Remover"
+                        aria-label={`Remover instrumento ${indice + 1}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full border-dashed whitespace-nowrap"
+              onClick={() => equipe.append({ instrumento: "", musico: "" })}
+              disabled={equipe.fields.length >= EQUIPE_MAX_MEMBROS}
+            >
+              <Plus className="size-4" /> Adicionar instrumento
+            </Button>
+          </div>
+
           {/* Observações */}
           <div className="space-y-1.5">
             <Label htmlFor="observacoes">Observações</Label>
@@ -204,7 +296,8 @@ export default function AgendamentoModal({ open, onClose, onSuccess, agendamento
             />
           </div>
 
-          <div className="flex justify-end gap-3 pt-2">
+          {/* Abaixo de 360px os dois botões não cabem lado a lado: empilha (Salvar em cima). */}
+          <div className="flex flex-col-reverse gap-3 pt-2 min-[360px]:flex-row min-[360px]:justify-end">
             <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
               Cancelar
             </Button>

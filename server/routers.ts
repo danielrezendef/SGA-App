@@ -8,6 +8,24 @@ import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { LIMITES_CLAUSULAS, comTitulo, ehTitulo } from "../shared/contratoClausulas";
 import {
+  EQUIPE_MAX_INSTRUMENTO,
+  EQUIPE_MAX_MEMBROS,
+  EQUIPE_MAX_MUSICO,
+  normalizarEquipe,
+} from "../shared/equipe";
+import {
+  CONDICAO_MAX,
+  FORMAS_PAGAMENTO,
+  PARCELAS_MAX,
+  centavosParaValor,
+  descreverParcelamento,
+  erroParcelamento,
+  lerParcelamento,
+  paraCentavos,
+  type FormaPagamento,
+  type ParcelamentoSalvo,
+} from "../shared/pagamento";
+import {
   getModeloClausulas,
   salvarModeloClausulas,
   restaurarModeloClausulas,
@@ -89,6 +107,65 @@ function inBackground(label: string, task: () => Promise<unknown>) {
 
 const HORARIO_REGEX = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 const horarioSchema = z.string().regex(HORARIO_REGEX, "Horário inválido (use HH:MM)");
+
+/**
+ * Equipe do evento: linhas de instrumento + músico (opcional). Linhas em branco são
+ * descartadas; lista vazia vira nulo no banco. Músico sem instrumento é recusado.
+ */
+const equipeSchema = z
+  .array(
+    z.object({
+      instrumento: z.string().max(EQUIPE_MAX_INSTRUMENTO, `Instrumento com no máximo ${EQUIPE_MAX_INSTRUMENTO} caracteres`),
+      musico: z.string().max(EQUIPE_MAX_MUSICO, `Nome do músico com no máximo ${EQUIPE_MAX_MUSICO} caracteres`).optional(),
+    })
+  )
+  .max(EQUIPE_MAX_MEMBROS, `A equipe pode ter no máximo ${EQUIPE_MAX_MEMBROS} instrumentos`)
+  .transform(normalizarEquipe)
+  .refine(equipe => equipe.every(membro => membro.instrumento), {
+    message: "Informe o instrumento de cada músico da equipe",
+  })
+  .transform(equipe => (equipe.length > 0 ? equipe : null));
+
+const formaPagamentoSchema = z.enum(FORMAS_PAGAMENTO);
+/** Valores das parcelas vindos do formulário ("1000.00"); o servidor confere tudo de novo. */
+const parcelamentoSchema = z.object({
+  entrada: z.string().max(20),
+  parcelas: z.array(z.string().max(20)).max(PARCELAS_MAX),
+});
+
+/**
+ * Condição de pagamento e parcelamento que vão para o banco. No parcelamento, a condição é
+ * gerada a partir da entrada e das parcelas (é ela que aparece no contrato), e a soma precisa
+ * fechar o valor total. Nas outras formas vale o texto digitado e o parcelamento fica nulo.
+ */
+function resolverPagamento(dados: {
+  valor: string;
+  formaPagamento: FormaPagamento;
+  condicaoPagamento?: string | null;
+  parcelamento?: { entrada: string; parcelas: string[] } | null;
+}): { condicaoPagamento: string; parcelamento: ParcelamentoSalvo | null } {
+  if (dados.formaPagamento === "parcelamento") {
+    if (!dados.parcelamento) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Informe a entrada e as parcelas do parcelamento" });
+    }
+    const total = paraCentavos(dados.valor);
+    const entrada = paraCentavos(dados.parcelamento.entrada);
+    const parcelas = dados.parcelamento.parcelas.map(p => paraCentavos(p));
+    const erro = erroParcelamento(total, entrada, parcelas);
+    if (erro) throw new TRPCError({ code: "BAD_REQUEST", message: erro });
+    const valores = parcelas as number[];
+    return {
+      condicaoPagamento: descreverParcelamento(entrada as number, valores),
+      parcelamento: { entrada: centavosParaValor(entrada as number), parcelas: valores.map(centavosParaValor) },
+    };
+  }
+  const condicao = dados.condicaoPagamento?.trim() ?? "";
+  if (!condicao) throw new TRPCError({ code: "BAD_REQUEST", message: "Condição de pagamento obrigatória" });
+  if (condicao.length > CONDICAO_MAX) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: `Condição de pagamento com no máximo ${CONDICAO_MAX} caracteres` });
+  }
+  return { condicaoPagamento: condicao, parcelamento: null };
+}
 
 export const GOOGLE_LINK_REQUIRES_PASSWORD =
   "Já existe uma conta com este e-mail. Digite a senha dela para vincular o login com Google.";
@@ -416,6 +493,7 @@ const agendamentosRouter = router({
         enderecoCerimonia: z.string().min(1, "Endereço obrigatório"),
         valorServico: z.string().regex(/^\d+(?:\.\d{1,2})?$/, "Valor do serviço deve conter somente números"),
         observacoes: z.string().optional(),
+        equipe: equipeSchema.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -438,6 +516,7 @@ const agendamentosRouter = router({
         valorServico: z.string().regex(/^\d+(?:\.\d{1,2})?$/, "Valor do serviço deve conter somente números").optional(),
         status: z.enum(["orcamento", "confirmado", "concluido"]).optional(),
         observacoes: z.string().optional(),
+        equipe: equipeSchema.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -526,9 +605,11 @@ const cobrancasRouter = router({
         bairro: z.string().min(1, "Bairro obrigatório"),
         cidade: z.string().min(1, "Cidade obrigatória"),
         estado: z.string().min(2, "Estado obrigatório").max(2),
-        valor: z.string().min(1, "Valor obrigatório"),
-        condicaoPagamento: z.string().min(1, "Condição de pagamento obrigatória"),
-        formaPagamento: z.enum(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto"]),
+        valor: z.string().min(1, "Valor total obrigatório"),
+        // Obrigatória nas formas comuns; no parcelamento é gerada a partir das parcelas.
+        condicaoPagamento: z.string().optional(),
+        formaPagamento: formaPagamentoSchema,
+        parcelamento: parcelamentoSchema.nullish(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -540,7 +621,9 @@ const cobrancasRouter = router({
       const existing = await getCobrancaByAgendamentoId(input.agendamentoId);
       if (existing) throw new TRPCError({ code: "CONFLICT", message: "Cobrança já cadastrada para este agendamento." });
 
-      const cobranca = await createCobranca(input as any, "confirmado");
+      const { parcelamento: _parcelamento, condicaoPagamento: _condicao, ...dados } = input;
+      const pagamento = resolverPagamento(input);
+      const cobranca = await createCobranca({ ...dados, ...pagamento }, "confirmado");
 
       let googleCalendarSync: "synced" | "skipped" | "failed" = "skipped";
       try {
@@ -570,7 +653,8 @@ const cobrancasRouter = router({
         estado: z.string().optional(),
         valor: z.string().optional(),
         condicaoPagamento: z.string().optional(),
-        formaPagamento: z.enum(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto"]).optional(),
+        formaPagamento: formaPagamentoSchema.optional(),
+        parcelamento: parcelamentoSchema.nullish(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -579,8 +663,32 @@ const cobrancasRouter = router({
       if (ag.userId !== ctx.user.id) {
         throw new TRPCError({ code: "FORBIDDEN" });
       }
-      const { agendamentoId, ...rest } = input;
-      const result = await updateCobranca(agendamentoId, rest as any);
+      const { agendamentoId, parcelamento, condicaoPagamento, ...rest } = input;
+      const dados: Record<string, unknown> = { ...rest };
+      // Mexeu em valor, forma, condição ou parcelas: recalcula o pagamento com o que já está salvo.
+      if (
+        rest.valor !== undefined ||
+        rest.formaPagamento !== undefined ||
+        condicaoPagamento !== undefined ||
+        parcelamento !== undefined
+      ) {
+        const atual = await getCobrancaByAgendamentoId(agendamentoId);
+        if (!atual) throw new TRPCError({ code: "NOT_FOUND", message: "Cobrança não encontrada" });
+        const salvo = lerParcelamento(atual.parcelamento);
+        Object.assign(
+          dados,
+          resolverPagamento({
+            valor: rest.valor ?? String(atual.valor),
+            formaPagamento: rest.formaPagamento ?? atual.formaPagamento,
+            condicaoPagamento: condicaoPagamento ?? atual.condicaoPagamento,
+            parcelamento:
+              parcelamento !== undefined
+                ? parcelamento
+                : salvo && { entrada: centavosParaValor(salvo.entrada), parcelas: salvo.parcelas.map(centavosParaValor) },
+          })
+        );
+      }
+      const result = await updateCobranca(agendamentoId, dados);
       // O valor do contrato aparece na descrição do evento.
       if (rest.valor !== undefined && ag.googleCalendarEventId) {
         inBackground("Erro ao atualizar valor no Google Agenda:", () =>
