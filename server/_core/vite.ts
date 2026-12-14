@@ -48,6 +48,24 @@ export async function setupVite(app: Express, server: Server) {
   });
 }
 
+/** Rota -> arquivo HTML pré-renderizado, lido de manifest.json. Vazio se não houver build. */
+export function loadPrerenderedPages(prerenderDir: string): Map<string, string> {
+  const pages = new Map<string, string>();
+  const manifestPath = path.join(prerenderDir, "manifest.json");
+  if (!fs.existsSync(manifestPath)) return pages;
+
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8")) as Record<string, string>;
+    for (const [routePath, file] of Object.entries(manifest)) {
+      const filePath = path.join(prerenderDir, path.basename(file));
+      if (fs.existsSync(filePath)) pages.set(routePath, filePath);
+    }
+  } catch (error) {
+    console.error("[serveStatic] Falha ao ler as páginas pré-renderizadas:", error);
+  }
+  return pages;
+}
+
 export function serveStatic(app: Express) {
   const dirname = import.meta.dirname || process.cwd();
   
@@ -71,6 +89,19 @@ export function serveStatic(app: Express) {
   if (!distPath) {
     console.error(`[serveStatic] Build directory not found. Tried: ${possiblePaths.join(", ")}`);
     return;
+  }
+
+  // Páginas públicas pré-renderizadas no build (scripts/prerender.mjs): entregues já
+  // com o conteúdo no HTML, para robôs que não executam JavaScript. Precisa vir antes
+  // do express.static, que responderia "/" com o index.html de #root vazio.
+  const prerendered = loadPrerenderedPages(path.resolve(distPath, "..", "prerendered"));
+  if (prerendered.size > 0) {
+    app.get("*", (req, res, next) => {
+      const routePath = req.path.replace(/\/+$/, "") || "/";
+      const file = prerendered.get(routePath);
+      if (!file) return next();
+      res.sendFile(file);
+    });
   }
 
   app.use(express.static(distPath));
