@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { DOCUMENTO_MAX, documentoValido, formatarDocumento } from "../shared/documento";
 import bcrypt from "bcryptjs";
 import { webcrypto } from "node:crypto";
 import { z } from "zod";
@@ -66,7 +67,7 @@ import {
   updateUserProfilePhoto,
   updateUserPassword,
 } from "./db";
-import { storagePut } from "./storage";
+import { PROFILE_PHOTO_MAX_BASE64, PROFILE_PHOTO_PREFIX } from "../shared/profilePhoto";
 import { OAuth2Client } from "google-auth-library";
 import {
   createGoogleCalendarAuthorizationUrl,
@@ -298,33 +299,21 @@ const authRouter = router({
       return { success: true, user: updated ? publicUser(updated) : null };
     }),
 
-  generateProfilePhotoUploadUrl: protectedProcedure
-    .input(
-      z.object({
-        fileName: z.string().min(1),
-        contentType: z.string().min(1),
-      })
-    )
-    .mutation(async ({ input, ctx }) => {
-      if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
-      try {
-        const fileKey = `profile-photos/${ctx.user.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const { url } = await storagePut(fileKey, "", input.contentType);
-        return { success: true, uploadUrl: url, fileKey };
-      } catch (error) {
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Erro ao gerar URL de upload" });
-      }
-    }),
-
   uploadProfilePhoto: protectedProcedure
     .input(
       z.object({
-        photoUrl: z.string().url("URL da foto invalida"),
+        // JPEG já recortado e reduzido no navegador; fica no próprio banco, como o logotipo.
+        data: z
+          .string()
+          .max(PROFILE_PHOTO_MAX_BASE64, "A foto é grande demais.")
+          .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/, "Foto inválida.")
+          // Assinatura do JPEG (FF D8 FF).
+          .startsWith("/9j/", "Foto inválida."),
       })
     )
     .mutation(async ({ input, ctx }) => {
       if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
-      await updateUserProfile(ctx.user.id, { profilePhoto: input.photoUrl });
+      await updateUserProfile(ctx.user.id, { profilePhoto: PROFILE_PHOTO_PREFIX + input.data });
       const updated = await getUserById(ctx.user.id);
       return { success: true, user: updated ? publicUser(updated) : null };
     }),
@@ -438,6 +427,13 @@ const authRouter = router({
 // ─── Agendamentos Router ──────────────────────────────────────────────────────
 /** Ids vindos da tela/URL: só inteiros positivos. */
 const idSchema = z.number().int().positive();
+/** CPF ou CNPJ (inclusive o CNPJ alfanumérico), formatado com a máscara. */
+const documentoSchema = z
+  .string()
+  .trim()
+  .max(DOCUMENTO_MAX, "CPF ou CNPJ inválido")
+  .refine(documentoValido, "Informe um CPF ou CNPJ válido")
+  .transform(formatarDocumento);
 
 /**
  * Agendamento do usuário logado. Id de outra pessoa responde igual a id inexistente
@@ -589,7 +585,7 @@ const cobrancasRouter = router({
       z.object({
         agendamentoId: idSchema,
         nomeResponsavel: z.string().min(1, "Nome obrigatório"),
-        cpf: z.string().min(11, "CPF inválido"),
+        cpf: documentoSchema,
         cep: z.string().optional(),
         rua: z.string().min(1, "Rua obrigatória"),
         numero: z.string().min(1, "Número obrigatório"),
@@ -631,7 +627,7 @@ const cobrancasRouter = router({
       z.object({
         agendamentoId: idSchema,
         nomeResponsavel: z.string().min(1).optional(),
-        cpf: z.string().optional(),
+        cpf: documentoSchema.optional(),
         cep: z.string().optional(),
         rua: z.string().optional(),
         numero: z.string().optional(),
@@ -810,7 +806,7 @@ const contratosRouter = router({
       z.object({
         isDefault: z.boolean().optional(),
         nomeCompleto: z.string().min(1, "Nome completo obrigatório"),
-        cpf: z.string().min(1, "CPF obrigatório"),
+        cpf: documentoSchema,
         cep: z.string().optional(),
         rua: z.string().min(1, "Rua obrigatória"),
         numero: z.string().min(1, "Número obrigatório"),
@@ -832,7 +828,7 @@ const contratosRouter = router({
       z.object({
         id: idSchema,
         nomeCompleto: z.string().optional(),
-        cpf: z.string().optional(),
+        cpf: documentoSchema.optional(),
         cep: z.string().optional(),
         rua: z.string().optional(),
         numero: z.string().optional(),

@@ -11,6 +11,7 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { formatDateSafe } from "@shared/dateUtils";
 import { labelFormaPagamento, lerParcelamento } from "@shared/pagamento";
+import { qualificacaoDocumento, rotuloDocumento } from "@shared/documento";
 import { resolveDocumentLogo } from "@/lib/documentLogo";
 import { PDF_COLORS as C, pdfBackgroundStyle, pdfStatusColors } from "@/lib/pdfTheme";
 import {
@@ -406,7 +407,7 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
             <Text style={styles.value}>{cobranca.responsavel}</Text>
           </View>
           <View style={styles.row}>
-            <Text style={styles.label}>CPF:</Text>
+            <Text style={styles.label}>{rotuloDocumento(cobranca.cpf)}:</Text>
             <Text style={styles.value}>{cobranca.cpf}</Text>
           </View>
           <View style={styles.row}>
@@ -467,15 +468,15 @@ export const PDFRecibo: React.FC<PDFReciboProps> = ({
 
         <Text style={styles.paragraph}>
           <Text style={styles.bold}>CONTRATANTE:</Text>{" "}
-          <Text style={styles.bold}>{cobranca.responsavel}</Text>, inscrito(a) no CPF sob o nº{" "}
-          <Text style={styles.bold}>{cobranca.cpf}</Text>, residente e domiciliado(a) em{" "}
+          <Text style={styles.bold}>{cobranca.responsavel}</Text>, {qualificacaoDocumento(cobranca.cpf).inscricao}{" "}
+          <Text style={styles.bold}>{cobranca.cpf}</Text>, {qualificacaoDocumento(cobranca.cpf).endereco}{" "}
           <Text style={styles.bold}>{cobranca.endereco}</Text>.
         </Text>
 
         <Text style={styles.paragraph}>
           <Text style={styles.bold}>CONTRATADA:</Text>{" "}
-          <Text style={styles.bold}>{contratada.nome}</Text>, inscrito(a) no CPF sob o nº{" "}
-          <Text style={styles.bold}>{contratada.cpf}</Text>, residente e domiciliado(a) em{" "}
+          <Text style={styles.bold}>{contratada.nome}</Text>, {qualificacaoDocumento(contratada.cpf).inscricao}{" "}
+          <Text style={styles.bold}>{contratada.cpf}</Text>, {qualificacaoDocumento(contratada.cpf).endereco}{" "}
           <Text style={styles.bold}>{contratada.endereco}</Text>.
         </Text>
 

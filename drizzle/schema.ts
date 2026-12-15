@@ -164,7 +164,8 @@ export const cobrancas = mysqlTable("cobrancas", {
   id: int("id").autoincrement().primaryKey(),
   agendamentoId: int("agendamentoId").notNull().unique(), // 1:1 com agendamento
   nomeResponsavel: varchar("nomeResponsavel", { length: 255 }).notNull(),
-  cpf: varchar("cpf", { length: 14 }).notNull(),
+  /** CPF ou CNPJ, formatado (até 00.000.000/0000-00). */
+  cpf: varchar("cpf", { length: 18 }).notNull(),
   cep: varchar("cep", { length: 9 }),
   rua: varchar("rua", { length: 255 }).notNull(),
   numero: varchar("numero", { length: 20 }).notNull(),
@@ -189,7 +190,8 @@ export const contratos = mysqlTable("contratos", {
   id: int("id").autoincrement().primaryKey(),
   userId: int("userId").notNull(), // owner
   nomeCompleto: varchar("nomeCompleto", { length: 255 }).notNull(),
-  cpf: varchar("cpf", { length: 14 }).notNull(),
+  /** CPF ou CNPJ, formatado (até 00.000.000/0000-00). */
+  cpf: varchar("cpf", { length: 18 }).notNull(),
   cep: varchar("cep", { length: 9 }),
   rua: varchar("rua", { length: 255 }).notNull(),
   numero: varchar("numero", { length: 20 }).notNull(),

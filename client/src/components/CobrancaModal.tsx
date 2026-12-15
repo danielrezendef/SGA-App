@@ -29,10 +29,11 @@ import {
   lerParcelamento,
   paraCentavos,
 } from "@shared/pagamento";
+import { DOCUMENTO_MAX, documentoValido, formatarDocumento } from "@shared/documento";
 
 const schema = z.object({
   nomeResponsavel: z.string().min(1, "Nome obrigatório"),
-  cpf: z.string().min(11, "CPF inválido").max(14),
+  cpf: z.string().max(DOCUMENTO_MAX).refine(documentoValido, "Informe um CPF ou CNPJ válido"),
   cep: z.string().optional(),
   rua: z.string().min(1, "Rua obrigatória"),
   numero: z.string().min(1, "Número obrigatório"),
@@ -221,11 +222,7 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
   };
 
   const handleCpfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let v = e.target.value.replace(/\D/g, "").slice(0, 11);
-    v = v.replace(/(\d{3})(\d)/, "$1.$2");
-    v = v.replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3");
-    v = v.replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, "$1.$2.$3-$4");
-    setValue("cpf", v);
+    setValue("cpf", formatarDocumento(e.target.value));
   };
 
   const handleCepChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -288,10 +285,12 @@ export default function CobrancaModal({ open, onClose, onSuccess, agendamentoId,
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="cpf">CPF *</Label>
+              <Label htmlFor="cpf">CPF ou CNPJ *</Label>
               <Input
                 id="cpf"
-                placeholder="000.000.000-00"
+                placeholder="CPF ou CNPJ"
+                maxLength={DOCUMENTO_MAX}
+                autoCapitalize="characters"
                 {...register("cpf")}
                 onChange={handleCpfChange}
               />

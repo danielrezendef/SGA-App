@@ -176,6 +176,13 @@
       "when": 1790500000000,
       "tag": "0024_tipos_momento_padrinhos_fotos",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "5",
+      "when": 1790600000000,
+      "tag": "0025_cpf_ou_cnpj",
+      "breakpoints": true
     }
   ]
 }

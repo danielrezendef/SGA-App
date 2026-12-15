@@ -84,7 +84,7 @@ export const LIMITES_CLAUSULAS = {
 /** Campos automáticos que podem aparecer no texto das cláusulas. */
 export const CAMPOS_CONTRATO = [
   { chave: "contratante", label: "Contratante", exemplo: "Maria Souza" },
-  { chave: "cpf_contratante", label: "CPF do contratante", exemplo: "123.456.789-00" },
+  { chave: "cpf_contratante", label: "CPF/CNPJ do contratante", exemplo: "123.456.789-00" },
   { chave: "endereco_contratante", label: "Endereço do contratante", exemplo: "Rua das Flores, 100, Centro, Itaúna - MG" },
   { chave: "contratada", label: "Contratada", exemplo: "Ana Lima" },
   { chave: "evento", label: "Evento", exemplo: "Casamento Maria e João" },

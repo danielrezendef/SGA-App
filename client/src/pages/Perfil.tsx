@@ -6,6 +6,7 @@ import SettingsSection from "@/components/SettingsSection";
 import DocumentLogoSettings from "@/components/DocumentLogoSettings";
 import AppBackgroundSettings from "@/components/AppBackgroundSettings";
 import PageHeader from "@/components/PageHeader";
+import { prepareProfilePhoto } from "@/lib/profilePhoto";
 import { trpc } from "@/lib/trpc";
 import { Loader2, Upload, Mail, User, Lock, FileText, CalendarDays, CheckCircle2, AlertCircle, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -15,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 export default function Perfil() {
   const { user, setUser } = useAppAuth();
+  const utils = trpc.useUtils();
   const [isEditing, setIsEditing] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [formData, setFormData] = useState({
@@ -26,7 +28,6 @@ export default function Perfil() {
     confirmPassword: "",
   });
 
-  const generateUploadUrlMutation = trpc.auth.generateProfilePhotoUploadUrl.useMutation();
   const uploadPhotoMutation = trpc.auth.uploadProfilePhoto.useMutation();
   const updateProfileMutation = trpc.auth.updateProfile.useMutation();
   const changePasswordMutation = trpc.auth.changePassword.useMutation();
@@ -180,6 +181,8 @@ export default function Perfil() {
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Permite escolher o mesmo arquivo de novo depois de um erro.
+    e.target.value = "";
     if (!file) return;
 
     // Validações
@@ -195,39 +198,11 @@ export default function Perfil() {
 
     setIsUploadingPhoto(true);
     try {
-      // Gerar URL de upload
-      const uploadUrlResponse = await generateUploadUrlMutation.mutateAsync({
-        fileName: file.name,
-        contentType: file.type,
+      const { user: updated } = await uploadPhotoMutation.mutateAsync({
+        data: await prepareProfilePhoto(file),
       });
-
-      if (!uploadUrlResponse.success || !uploadUrlResponse.uploadUrl) {
-        toast.error("Erro ao gerar URL de upload");
-        return;
-      }
-
-      // Upload do arquivo para S3
-      const uploadResponse = await fetch(uploadUrlResponse.uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": file.type,
-        },
-        body: file,
-      });
-
-      if (!uploadResponse.ok) {
-        console.error("Upload failed:", uploadResponse.status, uploadResponse.statusText);
-        toast.error(`Erro ao fazer upload: ${uploadResponse.statusText}`);
-        return;
-      }
-
-      // Extrair URL da foto (remover query string)
-      const photoUrl = uploadUrlResponse.uploadUrl.split("?")[0];
-
-      // Atualizar perfil com URL da foto
-      await uploadPhotoMutation.mutateAsync({
-        photoUrl: photoUrl,
-      });
+      // Mostra a foto nova na hora, aqui e no menu.
+      if (updated) utils.auth.me.setData(undefined, updated);
 
       toast.success("Foto atualizada com sucesso!");
     } catch (error: any) {

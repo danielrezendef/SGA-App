@@ -46,6 +46,7 @@ import PageHeader, { SectionLabel } from "@/components/PageHeader";
 import AjusteClausulasDialog from "@/components/contrato/AjusteClausulasDialog";
 import { contratadaDoContrato, enderecoCompleto, type DadosContratoPDF } from "@/lib/contratoPdf";
 import { normalizarEquipe } from "@shared/equipe";
+import { rotuloDocumento } from "@shared/documento";
 import { formatarCentavos, labelFormaPagamento, lerParcelamento } from "@shared/pagamento";
 
 function formatCurrency(value: string | number) {
@@ -435,7 +436,7 @@ export default function AgendamentoDetalhe() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <InfoItem icon={<User className="w-4 h-4" />} label="Responsável Financeiro" value={cobranca.nomeResponsavel} />
-                    <InfoItem icon={<BadgeCheck className="w-4 h-4" />} label="CPF" value={cobranca.cpf} />
+                    <InfoItem icon={<BadgeCheck className="w-4 h-4" />} label={rotuloDocumento(cobranca.cpf)} value={cobranca.cpf} />
                     <InfoItem
                       icon={<DollarSign className="w-4 h-4" />}
                       label="Valor Total"

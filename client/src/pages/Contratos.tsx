@@ -24,6 +24,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FileText, IdCard, Info, Loader2, Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { DOCUMENTO_MAX, documentoValido, formatarDocumento, rotuloDocumento } from "@shared/documento";
 import { useAppAuth } from "@/contexts/AuthContext";
 import ModeloContratoCard from "@/components/contrato/ModeloContratoCard";
 
@@ -207,11 +208,7 @@ export default function Contratos() {
   };
 
   const handleCpfChange = (value: string) => {
-    let formatted = value.replace(/\D/g, "").slice(0, 11);
-    formatted = formatted.replace(/(\d{3})(\d)/, "$1.$2");
-    formatted = formatted.replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3");
-    formatted = formatted.replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, "$1.$2.$3-$4");
-    handleChange("cpf", formatted);
+    handleChange("cpf", formatarDocumento(value));
   };
 
   const searchCep = async (cep: string) => {
@@ -287,6 +284,10 @@ export default function Contratos() {
       !formData.estado
     ) {
       toast.error("Preencha todos os campos obrigatórios.");
+      return;
+    }
+    if (!documentoValido(formData.cpf)) {
+      toast.error("Informe um CPF ou CNPJ válido.");
       return;
     }
 
@@ -494,7 +495,7 @@ export default function Contratos() {
                 ) : !editando && selectedContrato ? (
                   // Leitura: dados limpos, sem campos desabilitados.
                   <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-                    <Dado rotulo="CPF">{selectedContrato.cpf}</Dado>
+                    <Dado rotulo={rotuloDocumento(selectedContrato.cpf)}>{selectedContrato.cpf}</Dado>
                     <Dado rotulo="Endereço" className="sm:col-span-2">
                       {selectedContrato.rua}, {selectedContrato.numero}
                       {selectedContrato.complemento ? ` - ${selectedContrato.complemento}` : ""}
@@ -516,13 +517,14 @@ export default function Contratos() {
                           autoComplete="name"
                         />
                       </Campo>
-                      <Campo id="cpf" rotulo="CPF" obrigatorio className="col-span-6 sm:col-span-3">
+                      <Campo id="cpf" rotulo="CPF ou CNPJ" obrigatorio className="col-span-6 sm:col-span-3">
                         <Input
                           id="cpf"
                           value={formData.cpf}
                           onChange={e => handleCpfChange(e.target.value)}
-                          placeholder="000.000.000-00"
-                          inputMode="numeric"
+                          placeholder="CPF ou CNPJ"
+                          maxLength={DOCUMENTO_MAX}
+                          autoCapitalize="characters"
                           disabled={!canUseContracts || isSaving}
                         />
                       </Campo>
