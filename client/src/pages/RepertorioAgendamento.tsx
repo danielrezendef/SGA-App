@@ -13,6 +13,7 @@ import {
   FileMusic,
   FilePlus2,
   Loader2,
+  Lock,
   MapPin,
   Music2,
   Pencil,
@@ -24,6 +25,7 @@ import { toast } from "sonner";
 import { useDocumentLogo } from "@/hooks/useDocumentLogo";
 import { getPdfBackground } from "@/lib/pdfTheme";
 import { trpc } from "@/lib/trpc";
+import { AGENDAMENTO_CONCLUIDO_MSG, agendamentoConcluido } from "@shared/agendamentoStatus";
 import { formatDateSafe } from "@shared/dateUtils";
 import {
   AlertDialog,
@@ -162,6 +164,8 @@ export default function RepertorioAgendamento() {
     onError: error => toast.error(error.message),
   });
 
+  // Agendamento concluído: repertório só para consulta, PDF e cópia para outro evento.
+  const concluido = agendamentoConcluido(query.data?.agendamento);
   const loadedRepertorio = query.data?.repertorio;
   const loadedHasMusic = Boolean(
     loadedRepertorio?.momentos.some(momento => momento.musicas.length > 0)
@@ -169,6 +173,7 @@ export default function RepertorioAgendamento() {
   useEffect(() => {
     if (
       !validId ||
+      concluido ||
       !loadedRepertorio ||
       loadedHasMusic ||
       showEmptyEditor ||
@@ -180,6 +185,7 @@ export default function RepertorioAgendamento() {
     resetEmpty.mutate({ agendamentoId });
   }, [
     agendamentoId,
+    concluido,
     loadedHasMusic,
     loadedRepertorio,
     resetEmpty,
@@ -209,7 +215,24 @@ export default function RepertorioAgendamento() {
 
   const { agendamento, repertorio, tiposMomento } = query.data;
   const hasMusic = loadedHasMusic;
-  if (!repertorio || (!hasMusic && !showEmptyEditor)) {
+  if (!repertorio && concluido) {
+    return (
+      <div className="space-y-6 page-enter">
+        <PageHeader
+          agendamento={agendamento}
+          onBack={() => navigate(`/agendamentos/${agendamentoId}`)}
+        />
+        <AvisoConcluido />
+        <Card className="border-dashed shadow-none bg-linen/40 dark:bg-muted/20">
+          <CardContent className="text-center py-12">
+            <FileMusic className="w-10 h-10 text-sand mx-auto mb-3" strokeWidth={1.3} />
+            <p className="font-display text-xl font-semibold">Este agendamento não possui repertório</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+  if (!repertorio || (!hasMusic && !showEmptyEditor && !concluido)) {
     const pending =
       createModel.isPending || createEmpty.isPending || resetEmpty.isPending;
     return (
@@ -265,6 +288,7 @@ export default function RepertorioAgendamento() {
   }
 
   const finalized = repertorio.status === "FINALIZADO";
+  const somenteLeitura = finalized || concluido;
   const busy =
     duplicateMoment.isPending ||
     removeMoment.isPending ||
@@ -314,12 +338,14 @@ export default function RepertorioAgendamento() {
         status={repertorio.status}
         onBack={() => navigate(`/agendamentos/${agendamentoId}`)}
       />
+      {concluido && <AvisoConcluido />}
       <div className="flex flex-wrap gap-2">
         {!finalized ? (
           <>
             <Button
               size="sm"
               variant="secondary"
+              disabled={concluido}
               onClick={() =>
                 setConfirmation({
                   title: "Finalizar repertório?",
@@ -341,6 +367,7 @@ export default function RepertorioAgendamento() {
           <Button
             size="sm"
             variant="secondary"
+            disabled={concluido}
             onClick={() =>
               setConfirmation({
                 title: "Reabrir repertório?",
@@ -397,7 +424,7 @@ export default function RepertorioAgendamento() {
             {repertorio.momentos.length} momento(s) cadastrado(s)
           </p>
         </div>
-        {!finalized && (
+        {!somenteLeitura && (
           <Button
             size="sm"
             onClick={() => setMomentoModal({ open: true, momento: null })}
@@ -431,7 +458,7 @@ export default function RepertorioAgendamento() {
                 <span className="shrink-0 text-[0.7rem] text-muted-foreground tabular">
                   {momento.musicas.length} {momento.musicas.length === 1 ? "música" : "músicas"}
                 </span>
-                {!finalized && (
+                {!somenteLeitura && (
                   <div className="ml-auto flex shrink-0 items-center">
                     <IconButton
                       label="Adicionar música"
@@ -530,7 +557,7 @@ export default function RepertorioAgendamento() {
                           <ExternalLink className="size-3.5" />
                         </a>
                       )}
-                      {!finalized && (
+                      {!somenteLeitura && (
                         <div className="flex shrink-0 items-center transition-opacity lg:opacity-0 lg:group-hover/musica:opacity-100 lg:focus-within:opacity-100">
                           <IconButton
                             label="Mover música para cima"
@@ -583,7 +610,7 @@ export default function RepertorioAgendamento() {
           <CardContent className="text-center py-12">
             <Music2 className="w-10 h-10 text-sand mx-auto mb-3" strokeWidth={1.3} />
             <p className="font-display text-xl font-semibold">Nenhum momento cadastrado</p>
-            {!finalized && (
+            {!somenteLeitura && (
               <Button
                 className="mt-4"
                 size="sm"
@@ -614,10 +641,10 @@ export default function RepertorioAgendamento() {
                 });
               }
             }}
-            disabled={finalized}
+            disabled={somenteLeitura}
             placeholder="Orientações gerais para o repertório..."
           />
-          {!finalized && (
+          {!somenteLeitura && (
             <p className="mt-1.5 text-xs text-muted-foreground">
               {saveNotes.isPending
                 ? "Salvando observações..."
@@ -727,6 +754,14 @@ function PageHeader({
         </div>
       </div>
     </div>
+  );
+}
+
+function AvisoConcluido() {
+  return (
+    <p className="flex items-center gap-2 rounded-[1.25rem] border border-border/70 bg-linen/60 px-4 py-3 text-sm text-muted-foreground dark:bg-muted/30">
+      <Lock className="size-4 shrink-0" /> {AGENDAMENTO_CONCLUIDO_MSG}
+    </p>
   );
 }
 

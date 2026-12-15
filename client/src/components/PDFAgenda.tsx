@@ -8,7 +8,17 @@ import {
   View,
 } from "@react-pdf/renderer";
 import { resolveDocumentLogo } from "@/lib/documentLogo";
-import { PDF_COLORS, pdfBackgroundStyle, pdfStatusColors } from "@/lib/pdfTheme";
+import { PDF_A4, PDF_COLORS as C, pdfBackgroundStyle, pdfStatusColors } from "@/lib/pdfTheme";
+import {
+  chaveDoDia,
+  distribuirBlocos,
+  montarBlocos,
+  totaisPorAno,
+  totaisPorStatus,
+  type BlocoAno,
+  type BlocoMes,
+  type BlocoRelatorio,
+} from "@shared/agendaRelatorio";
 
 export type AgendaAppointment = {
   id: number;
@@ -16,319 +26,249 @@ export type AgendaAppointment = {
   dataEvento: string | Date;
   horario: string;
   enderecoCerimonia: string;
-  observacoes?: string | null;
   status: string;
 };
 
-const COLORS = {
-  text: PDF_COLORS.text,
-  secondary: PDF_COLORS.secondary,
-  goldDark: PDF_COLORS.accentDeep,
-  line: PDF_COLORS.border,
-} as const;
+type Bloco = BlocoRelatorio<AgendaAppointment>;
 
-const A4_PAGE_HEIGHT = 841.89;
-const A4_PAGE_SIZE = { width: 595.28, height: A4_PAGE_HEIGHT } as const;
-// Keep a small layout reserve so the renderer never carries a date group into
-// the following explicit page, even with font-metric differences at runtime.
-const AGENDA_CONTENT_HEIGHT = A4_PAGE_HEIGHT - 48 - 24;
+const MESES = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+];
+const DIAS_SEMANA = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
+
+const MARGEM = 28;
+const TOPO = 16;
+const RODAPE = 26;
+// Pequena folga para diferenças de métrica da fonte: um bloco nunca vaza da folha.
+const FOLGA = 6;
+const ALTURA_UTIL = PDF_A4.height - TOPO - RODAPE - FOLGA;
 
 const styles = StyleSheet.create({
   page: {
-    paddingTop: 8,
-    paddingRight: 40,
-    paddingBottom: 24,
-    paddingLeft: 40,
+    height: PDF_A4.height,
+    paddingTop: TOPO,
+    paddingHorizontal: MARGEM,
+    paddingBottom: RODAPE,
     fontFamily: "Helvetica",
     fontSize: 8,
-    color: COLORS.text,
-    backgroundColor: PDF_COLORS.background,
+    color: C.text,
+    backgroundColor: C.background,
   },
-  continuationPage: {
-    paddingTop: 18,
-  },
-  header: {
-    position: "relative",
-    height: 36,
-    marginBottom: 4,
-  },
+  header: { height: 32, marginBottom: 6, justifyContent: "center" },
   logo: {
     position: "absolute",
     left: 0,
     top: 0,
-    width: 68,
-    height: 30,
+    width: 72,
+    height: 32,
     objectFit: "contain",
+    objectPosition: "left",
   },
   title: {
-    width: "100%",
-    paddingTop: 6,
     textAlign: "center",
-    fontSize: 19,
+    fontSize: 17,
     fontWeight: "bold",
     letterSpacing: 3,
-    color: COLORS.goldDark,
+    color: C.accentDeep,
   },
-  dayCard: {
+
+  // Resumo: total geral, de cada status (na cor dele) e de cada ano, numa faixa só.
+  summary: {
     flexDirection: "row",
-    marginBottom: 8,
-    paddingTop: 2,
-    paddingHorizontal: 12,
-    paddingBottom: 2,
-    borderRadius: 10,
-    borderWidth: 0.7,
-    borderColor: PDF_COLORS.border,
-    backgroundColor: PDF_COLORS.card,
-  },
-  // Coluna da data, à esquerda dos horários do dia.
-  dayDate: {
-    width: 62,
-    marginRight: 12,
-    paddingTop: 9,
-    paddingRight: 10,
-    borderRightWidth: 0.6,
-    borderRightColor: COLORS.line,
     alignItems: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 0.7,
+    borderColor: C.sand,
+    backgroundColor: C.card,
   },
-  dayNumber: {
-    fontSize: 20,
-    fontWeight: "bold",
-    lineHeight: 1,
-    color: COLORS.goldDark,
-  },
-  dayMonth: {
-    marginTop: 3,
-    fontSize: 7.5,
-    fontWeight: "bold",
-    letterSpacing: 1,
-    color: COLORS.goldDark,
-  },
-  dayWeekday: {
-    marginTop: 2,
-    fontSize: 6.8,
-    letterSpacing: 0.8,
-    color: COLORS.secondary,
-  },
-  dayEvents: { flex: 1, minWidth: 0 },
-  event: {
+  summaryTotal: {
     flexDirection: "row",
-    paddingTop: 8,
-    paddingBottom: 10,
+    alignItems: "center",
+    paddingRight: 14,
   },
-  completedEvent: {
-    opacity: 0.58,
+  summaryDivider: { alignSelf: "stretch", width: 0.6, marginRight: 14, backgroundColor: C.sand },
+  summaryStatusNumber: { fontSize: 14, fontWeight: "bold", lineHeight: 1 },
+  summaryStatusLabel: { marginLeft: 5, fontSize: 7.5, fontWeight: "bold", lineHeight: 1.25 },
+  summaryTotalNumber: { fontSize: 18, fontWeight: "bold", lineHeight: 1, color: C.accentDeep },
+  summaryTotalLabel: { marginLeft: 7, fontSize: 7, lineHeight: 1.25, color: C.secondary },
+  summaryYears: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 18, rowGap: 3 },
+  summaryYear: { flexDirection: "row", alignItems: "baseline" },
+  summaryYearLabel: { fontSize: 8, color: C.secondary },
+  summaryYearNumber: { marginLeft: 5, fontSize: 11, fontWeight: "bold", color: C.accentDeep },
+  filter: { marginTop: 4, fontSize: 7, color: C.secondary },
+
+  // Ano: número, linha fina e quantidade.
+  year: { flexDirection: "row", alignItems: "center", paddingTop: 7, paddingBottom: 4 },
+  yearNumber: { fontSize: 13, fontWeight: "bold", letterSpacing: 1, lineHeight: 1, color: C.accentDeep },
+  yearContinued: { marginLeft: 5, fontSize: 7, color: C.secondary },
+  yearLine: { flex: 1, height: 0.7, marginHorizontal: 8, backgroundColor: C.sand },
+  yearTotal: { fontSize: 7.5, color: C.secondary },
+
+  // Mês: um cartão, com o nome à esquerda e uma linha por evento.
+  month: {
+    flexDirection: "row",
+    marginBottom: 3,
+    paddingHorizontal: 10,
+    borderRadius: 7,
+    borderWidth: 0.7,
+    borderColor: C.border,
+    backgroundColor: C.card,
   },
-  time: {
+  monthSide: {
     width: 54,
-    paddingTop: 1,
-    fontSize: 14,
-    fontWeight: "bold",
-    color: COLORS.goldDark,
+    marginRight: 9,
+    borderRightWidth: 0.6,
+    borderRightColor: C.border,
+    justifyContent: "center",
   },
-  eventBody: { flex: 1, minWidth: 0 },
-  eventHeading: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  eventName: {
-    flex: 1,
-    fontSize: 10.5,
-    lineHeight: 1.2,
-    fontWeight: "bold",
-    color: COLORS.text,
-  },
-  detail: {
-    marginTop: 3,
-    fontSize: 8,
-    lineHeight: 1.35,
-    color: COLORS.secondary,
-  },
-  detailLabel: { fontWeight: "bold", color: COLORS.goldDark },
-  statusBadge: {
-    flexShrink: 0,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 9,
-  },
-  statusText: { fontSize: 6.8, fontWeight: "bold" },
-  empty: {
-    paddingTop: 30,
-    textAlign: "center",
-    fontSize: 9,
-    color: COLORS.secondary,
-  },
+  monthName: { fontSize: 8, lineHeight: 1.2, fontWeight: "bold", color: C.accentDeep },
+  monthContinued: { fontSize: 6.5, lineHeight: 1.2, color: C.secondary },
+  monthEvents: { flex: 1, minWidth: 0 },
+  event: { flexDirection: "row", alignItems: "flex-start", paddingTop: 3.6, paddingBottom: 2.8 },
+  eventDivider: { borderTopWidth: 0.5, borderTopColor: C.border },
+  day: { width: 14, fontSize: 8.5, lineHeight: 1.2, fontWeight: "bold", color: C.accentDeep },
+  weekday: { width: 22, paddingTop: 1.4, fontSize: 6.5, lineHeight: 1.2, color: C.secondary },
+  time: { width: 34, fontSize: 8.5, lineHeight: 1.2, fontWeight: "bold", color: C.accentDeep },
+  name: { flex: 1, minWidth: 0, paddingRight: 10, fontSize: 8.5, lineHeight: 1.2, fontWeight: "bold" },
+  place: { flex: 1.5, minWidth: 0, paddingTop: 1, fontSize: 7.2, lineHeight: 1.25, color: C.secondary },
+
+  empty: { paddingTop: 30, textAlign: "center", fontSize: 9, color: C.secondary },
   footer: {
     position: "absolute",
-    left: 40,
-    right: 40,
-    bottom: 7,
+    left: MARGEM,
+    right: MARGEM,
+    bottom: 8,
     paddingTop: 4,
     borderTopWidth: 0.6,
-    borderTopColor: COLORS.line,
+    borderTopColor: C.border,
     flexDirection: "row",
     justifyContent: "space-between",
     fontSize: 7,
-    color: COLORS.secondary,
-  },
-  measurePage: {
-    paddingTop: 48,
-    paddingRight: 40,
-    paddingBottom: 24,
-    paddingLeft: 40,
-    fontFamily: "Helvetica",
-    fontSize: 8,
-    color: COLORS.text,
-    backgroundColor: PDF_COLORS.background,
+    color: C.secondary,
   },
 });
 
-function localDate(value: string | Date) {
-  const datePart =
-    typeof value === "string"
-      ? value.slice(0, 10)
-      : value.toISOString().slice(0, 10);
-  return new Date(`${datePart}T12:00:00`);
+const contarEventos = (total: number) => `${total} ${total === 1 ? "evento" : "eventos"}`;
+
+/** Não parte palavras com hífen ("Valin-hos"); só corta as que nem cabem na coluna. */
+function semHifen(palavra: string) {
+  return palavra.length > 24 ? (palavra.match(/.{1,12}/g) ?? [palavra]) : [palavra];
 }
 
-function eventDateKey(value: string | Date) {
-  return typeof value === "string"
-    ? value.slice(0, 10)
-    : value.toISOString().slice(0, 10);
+const ROTULO_STATUS: Record<string, [singular: string, plural: string]> = {
+  confirmado: ["confirmado", "confirmados"],
+  orcamento: ["orçamento", "orçamentos"],
+  concluido: ["concluído", "concluídos"],
+};
+
+function rotuloStatus(status: string, total: number) {
+  return ROTULO_STATUS[status]?.[total === 1 ? 0 : 1] ?? status;
 }
 
-export function formatAgendaDate(value: string | Date) {
-  const parts = new Intl.DateTimeFormat("pt-BR", {
-    weekday: "long",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).formatToParts(localDate(value));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find(item => item.type === type)?.value ?? "";
-  const month = part("month").replace(/\.$/, "");
-  return `${part("day")} ${month} ${part("year")} · ${part("weekday").replace(/-feira$/i, "")}`.toUpperCase();
+function diaDaSemana(chave: string) {
+  return DIAS_SEMANA[new Date(`${chave}T12:00:00`).getDay()];
 }
 
-/** Partes da data para a coluna do dia: "10", "DEZ 2026", "QUINTA". */
-function agendaDateParts(value: string | Date) {
-  const parts = new Intl.DateTimeFormat("pt-BR", {
-    weekday: "long",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).formatToParts(localDate(value));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find(item => item.type === type)?.value ?? "";
-  return {
-    day: part("day"),
-    monthYear: `${part("month").replace(/[.]$/, "")} ${part("year")}`.toUpperCase(),
-    weekday: part("weekday").replace(/-feira$/i, "").toUpperCase(),
-  };
-}
-
-function displayStatus(status: string) {
-  const labels: Record<string, string> = {
-    orcamento: "ORÇAMENTO",
-    confirmado: "CONFIRMADO",
-    concluido: "CONCLUÍDO",
-    pendente: "PENDENTE",
-    em_andamento: "EM ANDAMENTO",
-    cancelado: "CANCELADO",
-  };
-  return labels[status] ?? status.replaceAll("_", " ").toUpperCase();
-}
-
-function statusStyle(status: string) {
-  return pdfStatusColors(status);
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
+function Cabecalho({ appointments, logo, filtro }: {
+  appointments: AgendaAppointment[];
+  logo?: string | null;
+  filtro?: string;
+}) {
+  const total = appointments.length;
+  const porStatus = totaisPorStatus(appointments);
+  // Com um status só, o próprio total já o representa: nome e cor vão nele.
+  const unico = porStatus.length === 1 ? porStatus[0].status : undefined;
+  const corUnica = unico ? { color: pdfStatusColors(unico).color } : {};
+  const evento = total === 1 ? "evento" : "eventos";
   return (
-    <Text style={styles.detail}>
-      <Text style={styles.detailLabel}>{label}</Text> {value}
-    </Text>
-  );
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const colors = statusStyle(status);
-  return (
-    <View style={[styles.statusBadge, {
-      backgroundColor: colors.backgroundColor,
-      borderWidth: 0.7,
-      borderColor: colors.borderColor,
-    }]}>
-      <Text style={[styles.statusText, { color: colors.color }]}>
-        {displayStatus(status)}
-      </Text>
-    </View>
-  );
-}
-
-function AgendaEvent({ appointment }: { appointment: AgendaAppointment }) {
-  return (
-    <View
-      style={appointment.status === "concluido" ? [styles.event, styles.completedEvent] : styles.event}
-    >
-      <Text style={styles.time}>{appointment.horario?.slice(0, 5)}</Text>
-      <View style={styles.eventBody}>
-        <View style={styles.eventHeading}>
-          <Text style={styles.eventName}>{appointment.descricao}</Text>
-          <StatusBadge status={appointment.status} />
+    <View>
+      <View style={styles.header}>
+        <Image style={styles.logo} src={resolveDocumentLogo(logo)} />
+        <Text style={styles.title}>AGENDA</Text>
+      </View>
+      <View style={styles.summary}>
+        <View style={styles.summaryTotal}>
+          <Text style={[styles.summaryTotalNumber, corUnica]}>{total}</Text>
+          <Text style={[styles.summaryTotalLabel, corUnica]}>
+            {!unico ? evento : unico === "orcamento" ? rotuloStatus(unico, total) : `${evento}\n${rotuloStatus(unico, total)}`}
+          </Text>
         </View>
-        {appointment.enderecoCerimonia && (
-          <Detail label="Local ·" value={appointment.enderecoCerimonia} />
-        )}
+        {total > 0 && <View style={styles.summaryDivider} />}
+        {!unico && porStatus.map(item => {
+          const cor = { color: pdfStatusColors(item.status).color };
+          return (
+            <View key={item.status} style={styles.summaryTotal}>
+              <Text style={[styles.summaryStatusNumber, cor]}>{item.total}</Text>
+              <Text style={[styles.summaryStatusLabel, cor]}>{rotuloStatus(item.status, item.total)}</Text>
+            </View>
+          );
+        })}
+        {porStatus.length > 1 && <View style={styles.summaryDivider} />}
+        <View style={styles.summaryYears}>
+          {totaisPorAno(appointments).map(item => (
+            <View key={item.ano} style={styles.summaryYear}>
+              <Text style={styles.summaryYearLabel}>{item.ano}</Text>
+              <Text style={styles.summaryYearNumber}>{item.total}</Text>
+            </View>
+          ))}
+        </View>
       </View>
+      {filtro && <Text style={styles.filter}>{filtro}</Text>}
     </View>
   );
 }
 
-function AgendaDay({ appointments }: { appointments: AgendaAppointment[] }) {
-  const [first, ...remaining] = appointments;
-  if (!first) return null;
-  const date = agendaDateParts(first.dataEvento);
+function Ano({ bloco }: { bloco: BlocoAno }) {
   return (
-    <View style={styles.dayCard}>
-      <View style={styles.dayDate}>
-        <Text style={styles.dayNumber}>{date.day}</Text>
-        <Text style={styles.dayMonth}>{date.monthYear}</Text>
-        <Text style={styles.dayWeekday}>{date.weekday}</Text>
+    <View style={styles.year}>
+      <Text style={styles.yearNumber}>{bloco.ano}</Text>
+      {bloco.continuacao && <Text style={styles.yearContinued}>continuação</Text>}
+      <View style={styles.yearLine} />
+      <Text style={styles.yearTotal}>{contarEventos(bloco.total)}</Text>
+    </View>
+  );
+}
+
+function Mes({ bloco }: { bloco: BlocoMes<AgendaAppointment> }) {
+  return (
+    <View style={styles.month}>
+      <View style={styles.monthSide}>
+        <Text style={styles.monthName}>{MESES[bloco.mes - 1]}</Text>
+        {bloco.continuacao && <Text style={styles.monthContinued}>continuação</Text>}
       </View>
-      <View style={styles.dayEvents}>
-        <AgendaEvent appointment={first} />
-        {remaining.map(appointment => (
-          <AgendaEvent key={appointment.id} appointment={appointment} />
-        ))}
+      <View style={styles.monthEvents}>
+        {bloco.eventos.map((evento, index) => {
+          const chave = chaveDoDia(evento.dataEvento);
+          // No mesmo dia, a data aparece só na primeira linha.
+          const mesmoDia = index > 0 && chaveDoDia(bloco.eventos[index - 1].dataEvento) === chave;
+          return (
+            <View
+              key={evento.id}
+              style={index > 0 && !mesmoDia ? [styles.event, styles.eventDivider] : styles.event}
+            >
+              <Text style={styles.day}>{mesmoDia ? "" : chave.slice(8, 10)}</Text>
+              <Text style={styles.weekday}>{mesmoDia ? "" : diaDaSemana(chave)}</Text>
+              <Text style={styles.time}>{evento.horario?.slice(0, 5)}</Text>
+              <Text
+                style={[styles.name, { color: pdfStatusColors(evento.status).color }]}
+                hyphenationCallback={semHifen}
+              >
+                {evento.descricao}
+              </Text>
+              <Text style={styles.place} hyphenationCallback={semHifen}>{evento.enderecoCerimonia}</Text>
+            </View>
+          );
+        })}
       </View>
     </View>
   );
 }
 
-function groupAppointments(appointments: AgendaAppointment[]) {
-  const groups = new Map<string, AgendaAppointment[]>();
-  for (const appointment of appointments) {
-    const key = eventDateKey(appointment.dataEvento);
-    groups.set(key, [...(groups.get(key) ?? []), appointment]);
-  }
-  return Array.from(groups.values());
-}
-
-export function distributeAgenda(heights: number[]) {
-  const sheets: number[][] = [[]];
-  let usedHeight = 0;
-  for (let index = 0; index < heights.length; index++) {
-    const height = heights[index];
-    if (sheets.at(-1)!.length && usedHeight + height > AGENDA_CONTENT_HEIGHT) {
-      sheets.push([]);
-      usedHeight = 0;
-    }
-    sheets.at(-1)!.push(index);
-    usedHeight += height;
-  }
-  return sheets;
+function BlocoView({ bloco }: { bloco: Bloco }) {
+  return bloco.tipo === "ano" ? <Ano bloco={bloco} /> : <Mes bloco={bloco} />;
 }
 
 type LayoutNode = {
@@ -337,29 +277,35 @@ type LayoutNode = {
   children?: LayoutNode[];
 };
 
-function findGroupsContainer(node: LayoutNode, count: number): LayoutNode | undefined {
+function findContainer(node: LayoutNode, count: number): LayoutNode | undefined {
   if (node.type === "VIEW" && node.children?.length === count) return node;
-  return node.children?.map(child => findGroupsContainer(child, count)).find(Boolean);
+  return node.children?.map(child => findContainer(child, count)).find(Boolean);
 }
 
-export async function preparePDFAgenda(props: {
+type PDFAgendaProps = {
+  /** Agendamentos já filtrados como na tela. */
   appointments: AgendaAppointment[];
   logo?: string | null;
   background?: string | null;
+  /** Busca/período aplicados na tela, para o total não parecer o da agenda toda. */
+  filtro?: string;
   generatedAt?: Date;
-}) {
-  const groups = groupAppointments(props.appointments);
-  if (!groups.length) return <PDFAgenda {...props} sheets={[[]]} />;
+};
 
-  let heights: number[] | undefined;
+/** Mede o cabeçalho e cada bloco numa folha de rascunho e monta as folhas finais. */
+export async function preparePDFAgenda(props: PDFAgendaProps) {
+  const blocos = montarBlocos(props.appointments);
+  if (!blocos.length) return <PDFAgenda {...props} folhas={[[]]} />;
+
+  let alturas: number[] | undefined;
   const { pdf } = await import("@react-pdf/renderer");
   await pdf(
     <Document
       onRender={result => {
         const layout = (result as { _INTERNAL__LAYOUT__DATA_?: LayoutNode })
           ._INTERNAL__LAYOUT__DATA_;
-        const container = layout && findGroupsContainer(layout, groups.length);
-        heights = container?.children?.map(
+        const container = layout && findContainer(layout, blocos.length + 1);
+        alturas = container?.children?.map(
           node =>
             (node.box?.height ?? 0) +
             (node.box?.marginTop ?? 0) +
@@ -367,15 +313,24 @@ export async function preparePDFAgenda(props: {
         );
       }}
     >
-      <Page size={A4_PAGE_SIZE} style={{ ...styles.measurePage, height: A4_PAGE_HEIGHT }} wrap={false}>
-        <View>{groups.map(group => <AgendaDay key={eventDateKey(group[0].dataEvento)} appointments={group} />)}</View>
+      <Page size={PDF_A4} style={styles.page} wrap={false}>
+        <View>
+          <Cabecalho {...props} />
+          {blocos.map((bloco, index) => <BlocoView key={index} bloco={bloco} />)}
+        </View>
       </Page>
     </Document>
   ).toBlob();
 
-  if (!heights || heights.length !== groups.length || heights.some(height => !Number.isFinite(height) || height <= 0))
+  if (!alturas || alturas.length !== blocos.length + 1 || alturas.some(altura => !Number.isFinite(altura) || altura <= 0))
     throw new Error("Não foi possível medir os agendamentos para paginação.");
-  return <PDFAgenda {...props} sheets={distributeAgenda(heights)} />;
+  const [cabecalho, ...dosBlocos] = alturas;
+  return (
+    <PDFAgenda
+      {...props}
+      folhas={distribuirBlocos(blocos, dosBlocos, ALTURA_UTIL - cabecalho, ALTURA_UTIL)}
+    />
+  );
 }
 
 function formatGeneratedAt(value: Date) {
@@ -392,51 +347,28 @@ export function PDFAgenda({
   appointments,
   logo,
   background,
+  filtro,
   generatedAt = new Date(),
-  sheets,
-}: {
-  appointments: AgendaAppointment[];
-  logo?: string | null;
-  background?: string | null;
-  generatedAt?: Date;
-  sheets?: number[][];
-}) {
-  const groups = groupAppointments(appointments);
+  folhas,
+}: PDFAgendaProps & { folhas: Bloco[][] }) {
   const generatedLabel = formatGeneratedAt(generatedAt);
 
   return (
     <Document title="Agenda" author="SGA App">
-      {(sheets ?? [groups.map((_, index) => index)]).map((sheet, pageIndex) => (
-      <Page
-        key={pageIndex}
-        size={A4_PAGE_SIZE}
-        orientation="portrait"
-        style={{
-          ...(pageIndex === 0 ? styles.page : { ...styles.page, ...styles.continuationPage }),
-          height: A4_PAGE_HEIGHT,
-        }}
-        wrap
-      >
-        {background && <Image src={background} style={pdfBackgroundStyle} fixed />}
-        {pageIndex === 0 && (
-          <View style={styles.header}>
-            <Image style={styles.logo} src={resolveDocumentLogo(logo)} />
-            <Text style={styles.title}>AGENDA</Text>
+      {folhas.map((folha, pageIndex) => (
+        <Page key={pageIndex} size={PDF_A4} style={styles.page}>
+          {background && <Image src={background} style={pdfBackgroundStyle} fixed />}
+          {pageIndex === 0 && <Cabecalho appointments={appointments} logo={logo} filtro={filtro} />}
+          {folha.map((bloco, index) => <BlocoView key={index} bloco={bloco} />)}
+          {!appointments.length && (
+            <Text style={styles.empty}>Nenhum agendamento foi encontrado para os filtros selecionados.</Text>
+          )}
+
+          <View style={styles.footer} fixed>
+            <Text>SGA App - Atualizado em {generatedLabel}</Text>
+            <Text render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`} />
           </View>
-        )}
-
-        {sheet.map(index => (
-          <AgendaDay key={eventDateKey(groups[index][0].dataEvento)} appointments={groups[index]} />
-        ))}
-        {!appointments.length && (
-          <Text style={styles.empty}>Nenhum agendamento foi encontrado para os filtros selecionados.</Text>
-        )}
-
-        <View style={styles.footer} fixed>
-          <Text>SGA App - Atualizado em {generatedLabel}</Text>
-          <Text render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`} />
-        </View>
-      </Page>
+        </Page>
       ))}
     </Document>
   );

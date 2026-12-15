@@ -39,6 +39,7 @@ import { getRepertorioButtonClass } from "@/lib/repertorioStatus";
 import { useDocumentLogo } from "@/hooks/useDocumentLogo";
 import { getPdfBackground } from "@/lib/pdfTheme";
 import PageHeader from "@/components/PageHeader";
+import { AGENDAMENTO_CONCLUIDO_MSG, agendamentoConcluido } from "@shared/agendamentoStatus";
 
 function formatCurrency(value: string | number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));
@@ -49,6 +50,15 @@ function formatCurrency(value: string | number) {
  * clareando um pouco menos ao passar o mouse/focar (continuam clicáveis).
  */
 const CONCLUIDO_APAGADO = "opacity-55 hover:opacity-80 focus-visible:opacity-80 focus-within:opacity-80";
+
+/**
+ * Área dos botões de um concluído: explica o bloqueio ao passar o mouse e segura o toque no
+ * botão desabilitado, que senão atravessaria e abriria o agendamento.
+ */
+function bloqueioConcluido(ag: { status: string }) {
+  if (!agendamentoConcluido(ag)) return {};
+  return { title: AGENDAMENTO_CONCLUIDO_MSG, onClick: (e: React.MouseEvent) => e.stopPropagation() };
+}
 
 export default function Agendamentos() {
   const [, navigate] = useLocation();
@@ -114,8 +124,9 @@ export default function Agendamentos() {
     setIsGeneratingReport(true);
     try {
       const reportInput = {
-        status: statusFilter !== "all" && statusFilter !== "em_andamento" ? statusFilter as "orcamento" | "confirmado" | "concluido" : undefined,
-        excluirConcluidos: statusFilter === "em_andamento" || undefined,
+        // Mesmos filtros da lista na tela.
+        status: queryInput.status,
+        excluirConcluidos: queryInput.excluirConcluidos,
         descricao: search || undefined,
         dataInicio: dataInicio || undefined,
         dataFim: dataFim || undefined,
@@ -137,6 +148,11 @@ export default function Agendamentos() {
         appointments: [firstPage, ...remainingPages].flatMap(pageResult => pageResult.items),
         logo: await getLogo(),
         background: await getPdfBackground(),
+        filtro: [
+          search && `Busca: ${search}`,
+          dataInicio && `De ${formatDateSafe(dataInicio)}`,
+          dataFim && `Até ${formatDateSafe(dataFim)}`,
+        ].filter(Boolean).join("  ·  ") || undefined,
       });
       const blob = await pdf(document).toBlob();
       const url = URL.createObjectURL(blob);
@@ -349,11 +365,15 @@ export default function Agendamentos() {
                       </td>
                       <td className="px-3 xl:px-5 py-3.5">
                         {/* Some até passar o mouse; em telas de toque (tablet) não existe hover, então fica sempre visível. */}
-                        <div className="flex items-center justify-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                        <div
+                          className="flex items-center justify-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                          {...bloqueioConcluido(ag)}
+                        >
                           <Button
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
+                            disabled={agendamentoConcluido(ag)}
                             onClick={(e) => { e.stopPropagation(); setEditItem(ag); }}
                             title="Editar"
                             aria-label="Editar"
@@ -364,6 +384,7 @@ export default function Agendamentos() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            disabled={agendamentoConcluido(ag)}
                             onClick={(e) => { e.stopPropagation(); setDeleteId(ag.id); }}
                             title="Excluir"
                             aria-label="Excluir"
@@ -413,17 +434,18 @@ export default function Agendamentos() {
                       <StatusBadge status={ag.status} />
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                  <div className="flex flex-wrap items-center gap-2 mt-3" {...bloqueioConcluido(ag)}>
                     <Button variant="outline" size="sm" className={`h-8 flex-1 ${getRepertorioButtonClass(ag.repertorioStatus)}`} onClick={(e) => { e.stopPropagation(); navigate(`/agendamentos/${ag.id}/repertorio`); }}>
                       <ListMusic className="w-3.5 h-3.5 mr-1.5" /> Repertório
                     </Button>
-                    <Button variant="outline" size="sm" className="h-8 flex-1" onClick={(e) => { e.stopPropagation(); setEditItem(ag); }}>
+                    <Button variant="outline" size="sm" className="h-8 flex-1" disabled={agendamentoConcluido(ag)} onClick={(e) => { e.stopPropagation(); setEditItem(ag); }}>
                       <Pencil className="w-3.5 h-3.5 mr-1.5" /> Editar
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                      disabled={agendamentoConcluido(ag)}
                       onClick={(e) => { e.stopPropagation(); setDeleteId(ag.id); }}
                       title="Excluir"
                       aria-label="Excluir"

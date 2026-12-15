@@ -4,9 +4,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
+import { addMonths, addYears, format } from "date-fns";
 import { 
   ChevronLeft, 
   ChevronRight, 
+  ChevronDown,
+  ZoomIn,
+  ZoomOut,
   Plus,
   Calendar as CalendarIcon,
   Clock,
@@ -17,8 +21,12 @@ import AgendamentoModal from "@/components/AgendamentoModal";
 import { formatDateSafe, toISODateString } from "@shared/dateUtils";
 import StatusBadge, { getStatusAccentClass, getStatusClass, getStatusFillClass } from "@/components/StatusBadge";
 import PageHeader from "@/components/PageHeader";
+import { ANOS_POR_TELA, primeiroAnoDaTela, VisaoAno, VisaoVariosAnos, type EventosPorDia } from "@/components/calendario/VisaoAnual";
+import { usePinca } from "@/hooks/usePinca";
 
-type ViewType = "month" | "week" | "day";
+type ViewType = "years" | "year" | "month" | "week" | "day";
+/** Do mais afastado ao mais próximo: os botões − / + e a pinça andam nesta ordem. */
+const NIVEIS: ViewType[] = ["years", "year", "month", "week", "day"];
 
 function isPastEvent(dataEvento: string | Date, horario?: string | null) {
   const dateKey = toISODateString(dataEvento);
@@ -48,6 +56,12 @@ export default function Calendario() {
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
     
+    if (view === "year") return { start: `${year}-01-01`, end: `${year}-12-31` };
+    if (view === "years") {
+      const primeiro = primeiroAnoDaTela(year);
+      return { start: `${primeiro}-01-01`, end: `${primeiro + ANOS_POR_TELA - 1}-12-31` };
+    }
+
     if (view === "month") {
       // Pega do dia 1 ao último dia do mês
       const start = new Date(year, month, 1, 12, 0, 0);
@@ -67,15 +81,31 @@ export default function Calendario() {
     }
   }, [currentDate, view]);
 
+  const visaoAnual = view === "year" || view === "years";
+
   // Busca agendamentos filtrados pelo período visível
   // Isso garante que mesmo com o limite de 50 por página, os eventos do mês/semana apareçam
-  const { data, isLoading, error, refetch } = trpc.agendamentos.list.useQuery({
+  const lista = trpc.agendamentos.list.useQuery({
     dataInicio: dateRange.start,
     dataFim: dateRange.end,
     pageSize: 50, 
   }, {
+    enabled: !visaoAnual,
     staleTime: 1000 * 60 * 2,
   });
+  // Nas visões de ano basta a quantidade por dia (sem o limite de 50 da listagem).
+  const contagem = trpc.agendamentos.contagemPorDia.useQuery(
+    { inicio: dateRange.start, fim: dateRange.end },
+    { enabled: visaoAnual }
+  );
+  const { data, isLoading } = lista;
+  const { error, refetch } = visaoAnual ? contagem : lista;
+
+  const eventosPorDia = useMemo(() => {
+    const porDia: EventosPorDia = {};
+    for (const { dia, total } of contagem.data ?? []) porDia[dia] = total;
+    return porDia;
+  }, [contagem.data]);
 
   // Agrupamento de eventos por data (YYYY-MM-DD)
   const eventsByDate = useMemo(() => {
@@ -94,29 +124,44 @@ export default function Calendario() {
     return grouped;
   }, [data]);
 
-  const handlePrev = useCallback(() => {
+  const mover = useCallback((sentido: 1 | -1) => {
     setCurrentDate(prev => {
+      if (view === "years") return addYears(prev, sentido * ANOS_POR_TELA);
+      if (view === "year") return addYears(prev, sentido);
+      // addMonths não pula mês a partir do dia 31 (31/03 volta para 28/02, não para 03/03).
+      if (view === "month") return addMonths(prev, sentido);
       const d = new Date(prev);
-      if (view === "month") d.setMonth(d.getMonth() - 1);
-      else if (view === "week") d.setDate(d.getDate() - 7);
-      else d.setDate(d.getDate() - 1);
+      d.setDate(d.getDate() + sentido * (view === "week" ? 7 : 1));
       return d;
     });
   }, [view]);
+  const handlePrev = () => mover(-1);
+  const handleNext = () => mover(1);
 
-  const handleNext = useCallback(() => {
-    setCurrentDate(prev => {
-      const d = new Date(prev);
-      if (view === "month") d.setMonth(d.getMonth() + 1);
-      else if (view === "week") d.setDate(d.getDate() + 7);
-      else d.setDate(d.getDate() + 1);
-      return d;
-    });
-  }, [view]);
+  const nivel = NIVEIS.indexOf(view);
+  const afastar = () => setView(NIVEIS[Math.max(0, nivel - 1)]);
+  const aproximar = () => setView(NIVEIS[Math.min(NIVEIS.length - 1, nivel + 1)]);
+  const pinca = usePinca(afastar, aproximar);
+
+  const abrirAno = useCallback((ano: number) => {
+    setCurrentDate(prev => addYears(prev, ano - prev.getFullYear()));
+    setView("year");
+  }, []);
+  const abrirMes = useCallback((ano: number, mes: number) => {
+    setCurrentDate(prev => addMonths(prev, (ano - prev.getFullYear()) * 12 + mes - prev.getMonth()));
+    setView("month");
+  }, []);
+
+  // Dia de hoje no relógio do aparelho (toISODateString usaria UTC e viraria o dia às 21h).
+  const hoje = format(new Date(), "yyyy-MM-dd");
+  const anoAtual = currentDate.getFullYear();
+  const primeiroAno = primeiroAnoDaTela(anoAtual);
 
   const handleToday = useCallback(() => {
     const now = new Date();
     setCurrentDate(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0));
+    // De qualquer visão, "Hoje" abre o mês atual.
+    setView("month");
   }, []);
 
   // --- RENDERIZAÇÃO MÊS ---
@@ -125,7 +170,7 @@ export default function Calendario() {
     const month = currentDate.getMonth();
     const firstDayIdx = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const todayStr = toISODateString(new Date());
+    const todayStr = hoje;
     const daysInPrevMonth = new Date(year, month, 0).getDate();
     const cells = [];
 
@@ -213,7 +258,7 @@ export default function Calendario() {
   const renderWeekView = () => {
     const start = new Date(currentDate);
     start.setDate(currentDate.getDate() - currentDate.getDay());
-    const todayStr = toISODateString(new Date());
+    const todayStr = hoje;
 
     return (
       <div className="grid grid-cols-7 gap-2 sm:gap-4">
@@ -339,11 +384,36 @@ export default function Calendario() {
       {/* Header */}
       <PageHeader
         className="sm:items-center"
+        tituloLargo
         title={
           <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span className="capitalize">
-              {formatDateSafe(currentDate, "MMMM")}{" "}
-              <span className="font-sans font-normal text-muted-foreground">{formatDateSafe(currentDate, "yyyy")}</span>
+            <span className="flex shrink-0 items-center gap-1">
+              {view === "years" ? (
+                <span className="whitespace-nowrap font-sans font-normal tabular">
+                  {primeiroAno} – {primeiroAno + ANOS_POR_TELA - 1}
+                </span>
+              ) : (
+                // Título clicável: do mês abre o ano inteiro; do ano abre vários anos.
+                <button
+                  type="button"
+                  onClick={() => setView(view === "year" ? "years" : "year")}
+                  aria-label={view === "year" ? "Ver vários anos" : `Ver todos os meses de ${anoAtual}`}
+                  title={view === "year" ? "Ver vários anos" : `Ver todos os meses de ${anoAtual}`}
+                  className="-ml-2 flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 outline-none transition-colors max-[339px]:text-[1.35rem] max-[299px]:text-[1.15rem] hover:bg-linen/80 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:hover:bg-muted/40"
+                >
+                  <span className="capitalize">
+                    {view !== "year" && <>{formatDateSafe(currentDate, "MMMM")}{" "}</>}
+                    <span className={view === "year" ? "font-sans font-normal" : "font-sans font-normal text-muted-foreground"}>{anoAtual}</span>
+                  </span>
+                  <ChevronDown className="size-4 shrink-0 sm:size-5 text-muted-foreground" strokeWidth={1.6} />
+                </button>
+              )}
+              <Button variant="ghost" size="icon-sm" onClick={afastar} disabled={nivel === 0} aria-label="Diminuir zoom" title="Diminuir zoom">
+                <ZoomOut className="size-[1.15rem]" strokeWidth={1.6} />
+              </Button>
+              <Button variant="ghost" size="icon-sm" onClick={aproximar} disabled={nivel === NIVEIS.length - 1} aria-label="Aumentar zoom" title="Aumentar zoom">
+                <ZoomIn className="size-[1.15rem]" strokeWidth={1.6} />
+              </Button>
             </span>
             <span className="flex items-center gap-1">
               <Button variant="ghost" size="icon" onClick={handlePrev} aria-label="Anterior">
@@ -360,18 +430,18 @@ export default function Calendario() {
         }
         actions={<>
           <div className="flex rounded-full bg-muted/80 p-1 shadow-[inset_0_1px_2px_rgb(36_35_31/0.06)]" role="tablist" aria-label="Visualização">
-            {(["month", "week", "day"] as const).map((v) => (
+            {(["year", "month", "week", "day"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
                 role="tab"
                 aria-selected={view === v}
-                className={`h-8 rounded-full px-4 text-[0.68rem] font-medium uppercase tracking-[0.12em] transition-all ${
+                className={`h-8 whitespace-nowrap rounded-full px-2.5 sm:px-3 xl:px-4 text-[0.68rem] font-medium uppercase tracking-[0.12em] transition-all ${
                   view === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                 }`}
                 onClick={() => setView(v)}
               >
-                {v === "month" ? "Mês" : v === "week" ? "Semana" : "Dia"}
+                {v === "year" ? "Ano" : v === "month" ? "Mês" : v === "week" ? "Semana" : "Dia"}
               </button>
             ))}
           </div>
@@ -392,13 +462,19 @@ export default function Calendario() {
       )}
 
       {/* Área Principal */}
-      <div className="min-h-[650px]">
-        {isLoading ? (
+      <div className="min-h-[650px] touch-pan-x touch-pan-y" {...pinca}>
+        {isLoading && !visaoAnual ? (
           <div className="space-y-6">
             <Skeleton className="h-[640px] w-full rounded-[2rem]" />
           </div>
         ) : (
-          <div className="surface-soft rounded-[2rem] p-3 sm:p-7 animate-in fade-in zoom-in-[0.98] duration-500">
+          <div key={view} className="surface-soft rounded-[2rem] p-3 sm:p-7 animate-in fade-in zoom-in-[0.98] duration-500">
+            {view === "years" && (
+              <VisaoVariosAnos ano={anoAtual} eventos={eventosPorDia} hoje={hoje} onAbrirAno={abrirAno} onAbrirMes={abrirMes} />
+            )}
+            {view === "year" && (
+              <VisaoAno ano={anoAtual} eventos={eventosPorDia} hoje={hoje} onAbrirMes={abrirMes} />
+            )}
             {view === "month" && renderMonthView()}
             {view === "week" && renderWeekView()}
             {view === "day" && renderDayView()}
@@ -415,7 +491,7 @@ export default function Calendario() {
           }} 
           onSuccess={() => {
             utils.agendamentos.list.invalidate();
-            refetch();
+            utils.agendamentos.contagemPorDia.invalidate();
             setSelectedDateForCreate(null);
           }}
           dataInicial={selectedDateForCreate || undefined}

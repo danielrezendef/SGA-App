@@ -216,6 +216,9 @@ export default function AgendamentoModal({ open, onClose, onSuccess, agendamento
                     <SelectItem value="concluido">Concluído</SelectItem>
                   </SelectContent>
                 </Select>
+                {statusValue === "concluido" && (
+                  <p className="text-xs text-muted-foreground">Depois de salvar como concluído, não dá mais para alterar.</p>
+                )}
               </div>
             )}
           </div>

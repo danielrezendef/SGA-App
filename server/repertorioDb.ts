@@ -7,6 +7,7 @@ import {
   inArray,
   isNull,
   like,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -17,6 +18,7 @@ import {
   repertorios,
   tiposMomento,
 } from "../drizzle/schema";
+import { AGENDAMENTO_CONCLUIDO_MSG, agendamentoConcluido } from "../shared/agendamentoStatus";
 import { getDb } from "./db";
 
 type Database = NonNullable<Awaited<ReturnType<typeof getDb>>>;
@@ -140,8 +142,17 @@ async function assertMusica(db: Executor, userId: number, musicaId: number) {
   return row;
 }
 
-function assertEditable(status: string) {
-  if (status === "FINALIZADO") {
+function assertAgendamentoAberto(agendamento: { status: string }) {
+  if (agendamentoConcluido(agendamento))
+    throw new RepertorioDbError("BAD_REQUEST", AGENDAMENTO_CONCLUIDO_MSG);
+}
+
+function assertEditable(row: {
+  agendamento: { status: string };
+  repertorio: { status: string };
+}) {
+  assertAgendamentoAberto(row.agendamento);
+  if (row.repertorio.status === "FINALIZADO") {
     throw new RepertorioDbError(
       "BAD_REQUEST",
       "Reabra o repertório antes de editar seu conteúdo."
@@ -258,7 +269,7 @@ export async function limparRepertorioSemMusicas(
 ) {
   const db = requireDb(await getDb());
   return db.transaction(async tx => {
-    await assertAgendamento(tx, userId, agendamentoId);
+    assertAgendamentoAberto(await assertAgendamento(tx, userId, agendamentoId));
     const [repertorio] = await tx
       .select({ id: repertorios.id })
       .from(repertorios)
@@ -289,7 +300,7 @@ export async function criarRepertorio(
 ) {
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
-    await assertAgendamento(tx, userId, agendamentoId);
+    assertAgendamentoAberto(await assertAgendamento(tx, userId, agendamentoId));
     const [existing] = await tx
       .select({ id: repertorios.id })
       .from(repertorios)
@@ -358,7 +369,9 @@ async function copiarDentroDaTransacao(
   sourceRepertorioId: number,
   targetAgendamentoId: number
 ) {
-  await assertAgendamento(tx, userId, targetAgendamentoId);
+  assertAgendamentoAberto(
+    await assertAgendamento(tx, userId, targetAgendamentoId)
+  );
   const source = await assertRepertorio(tx, userId, sourceRepertorioId);
   if (source.repertorio.agendamentoId === targetAgendamentoId) {
     throw new RepertorioDbError(
@@ -514,7 +527,12 @@ export async function pesquisarAgendamentosSemRepertorio(
 ) {
   const db = requireDb(await getDb());
   const termo = `%${busca.trim()}%`;
-  const conditions = [eq(agendamentos.userId, userId), isNull(repertorios.id)];
+  const conditions = [
+    eq(agendamentos.userId, userId),
+    isNull(repertorios.id),
+    // Concluído não pode mais ser alterado, então não serve de destino.
+    ne(agendamentos.status, "concluido"),
+  ];
   if (excluirAgendamentoId)
     conditions.push(sql`${agendamentos.id} <> ${excluirAgendamentoId}`);
   if (busca.trim()) {
@@ -546,7 +564,7 @@ export async function atualizarObservacoesRepertorio(
 ) {
   const db = requireDb(await getDb());
   const row = await assertRepertorio(db, userId, repertorioId);
-  assertEditable(row.repertorio.status);
+  assertEditable(row);
   await db
     .update(repertorios)
     .set({ observacoes })
@@ -561,6 +579,7 @@ export async function alterarStatusRepertorio(
 ) {
   const db = requireDb(await getDb());
   const row = await assertRepertorio(db, userId, repertorioId);
+  assertAgendamentoAberto(row.agendamento);
   if (status === "FINALIZADO") {
     const [momento] = await db
       .select({ id: momentosRepertorio.id })
@@ -590,7 +609,7 @@ export async function criarMomento(
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertRepertorio(tx, userId, repertorioId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     const [tipo] = await tx
       .select()
       .from(tiposMomento)
@@ -623,7 +642,7 @@ export async function atualizarMomento(
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertMomento(tx, userId, momentoId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     const [tipo] = await tx
       .select({ id: tiposMomento.id })
       .from(tiposMomento)
@@ -649,7 +668,7 @@ export async function duplicarMomento(userId: number, momentoId: number) {
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertMomento(tx, userId, momentoId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     const momentos = await tx
       .select()
       .from(momentosRepertorio)
@@ -698,7 +717,7 @@ export async function removerMomento(userId: number, momentoId: number) {
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertMomento(tx, userId, momentoId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     await tx
       .delete(momentosRepertorio)
       .where(eq(momentosRepertorio.id, momentoId));
@@ -715,7 +734,7 @@ export async function moverMomento(
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertMomento(tx, userId, momentoId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     const alvoOrdem = row.momento.ordem + (direcao === "cima" ? -1 : 1);
     const [alvo] = await tx
       .select()
@@ -759,7 +778,7 @@ export async function criarMusica(
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertMomento(tx, userId, momentoId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     const [{ quantidade }] = await tx
       .select({ quantidade: sql<number>`count(*)` })
       .from(musicasMomento)
@@ -785,7 +804,7 @@ export async function atualizarMusica(
 ) {
   const db = requireDb(await getDb());
   const row = await assertMusica(db, userId, musicaId);
-  assertEditable(row.repertorio.status);
+  assertEditable(row);
   await db
     .update(musicasMomento)
     .set(data)
@@ -798,7 +817,7 @@ export async function removerMusica(userId: number, musicaId: number) {
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertMusica(tx, userId, musicaId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     await tx.delete(musicasMomento).where(eq(musicasMomento.id, musicaId));
     await normalizeMusicas(tx, row.momento.id);
   });
@@ -813,7 +832,7 @@ export async function moverMusica(
   const db = requireDb(await getDb());
   await db.transaction(async tx => {
     const row = await assertMusica(tx, userId, musicaId);
-    assertEditable(row.repertorio.status);
+    assertEditable(row);
     const alvoOrdem = row.musica.ordem + (direcao === "cima" ? -1 : 1);
     const [alvo] = await tx
       .select()

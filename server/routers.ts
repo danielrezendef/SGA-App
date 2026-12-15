@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { AGENDAMENTO_CONCLUIDO_MSG, agendamentoConcluido } from "../shared/agendamentoStatus";
 import { DOCUMENTO_MAX, documentoValido, formatarDocumento } from "../shared/documento";
 import bcrypt from "bcryptjs";
 import { webcrypto } from "node:crypto";
@@ -56,6 +57,7 @@ import {
   linkGoogleAccount,
   setGoogleCalendarIncluirValor,
   listAgendamentos,
+  contarAgendamentosPorDia,
   listContratos,
   setDefaultContrato,
   listUsers,
@@ -447,6 +449,17 @@ async function agendamentoDoUsuario(userId: number, agendamentoId: number) {
   return ag;
 }
 
+/** Para as alterações: além de ser do usuário, o agendamento não pode estar concluído. */
+async function agendamentoEditavel(userId: number, agendamentoId: number) {
+  const ag = await agendamentoDoUsuario(userId, agendamentoId);
+  if (agendamentoConcluido(ag)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: AGENDAMENTO_CONCLUIDO_MSG });
+  }
+  return ag;
+}
+
+const diaSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida");
+
 const agendamentosRouter = router({
   list: protectedProcedure
     .input(
@@ -467,6 +480,10 @@ const agendamentosRouter = router({
       };
       return listAgendamentos(filters);
     }),
+
+  contagemPorDia: protectedProcedure
+    .input(z.object({ inicio: diaSchema, fim: diaSchema }))
+    .query(({ ctx, input }) => contarAgendamentosPorDia(ctx.user.id, input.inicio, input.fim)),
 
   byId: protectedProcedure
     .input(z.object({ id: idSchema }))
@@ -528,7 +545,7 @@ const agendamentosRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const { id, ...data } = input;
-      await agendamentoDoUsuario(ctx.user.id, id);
+      await agendamentoEditavel(ctx.user.id, id);
       const updated = await updateAgendamento(id, data);
       if (updated && (data.status === "confirmado" || updated.googleCalendarEventId)) {
         // Cria/atualiza, ou remove se voltou a orçamento.
@@ -547,7 +564,7 @@ const agendamentosRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const ag = await agendamentoDoUsuario(ctx.user.id, input.id);
+      const ag = await agendamentoEditavel(ctx.user.id, input.id);
       const updated = await updateAgendamento(input.id, { status: input.status });
       if (updated && (input.status === "confirmado" || updated.googleCalendarEventId)) {
         inBackground("Erro ao sincronizar status com Google Agenda:", () =>
@@ -560,7 +577,7 @@ const agendamentosRouter = router({
   delete: protectedProcedure
     .input(z.object({ id: idSchema }))
     .mutation(async ({ ctx, input }) => {
-      const ag = await agendamentoDoUsuario(ctx.user.id, input.id);
+      const ag = await agendamentoEditavel(ctx.user.id, input.id);
       await deleteAgendamento(input.id);
       if (ag.googleCalendarEventId) {
         inBackground("Erro ao excluir evento do Google Agenda:", () =>
@@ -601,7 +618,7 @@ const cobrancasRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const ag = await agendamentoDoUsuario(ctx.user.id, input.agendamentoId);
+      const ag = await agendamentoEditavel(ctx.user.id, input.agendamentoId);
       const existing = await getCobrancaByAgendamentoId(input.agendamentoId);
       if (existing) throw new TRPCError({ code: "CONFLICT", message: "Cobrança já cadastrada para este agendamento." });
 
@@ -642,7 +659,7 @@ const cobrancasRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const ag = await agendamentoDoUsuario(ctx.user.id, input.agendamentoId);
+      const ag = await agendamentoEditavel(ctx.user.id, input.agendamentoId);
       const { agendamentoId, parcelamento, condicaoPagamento, ...rest } = input;
       const dados: Record<string, unknown> = { ...rest };
       // Mexeu em valor, forma, condição ou parcelas: recalcula o pagamento com o que já está salvo.
@@ -910,7 +927,7 @@ const contratosRouter = router({
     salvarDoAgendamento: protectedProcedure
       .input(z.object({ agendamentoId: idSchema, clausulas: clausulasInput }))
       .mutation(async ({ ctx, input }) => {
-        await assertAgendamentoDoUsuario(ctx.user.id, input.agendamentoId);
+        await agendamentoEditavel(ctx.user.id, input.agendamentoId);
         await salvarClausulasDoAgendamento(ctx.user.id, input.agendamentoId, input.clausulas);
         return { clausulas: input.clausulas, origem: "agendamento" as const };
       }),

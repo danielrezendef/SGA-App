@@ -14,6 +14,7 @@ import { agendamentos } from "../drizzle/schema";
 vi.mock("./db", () => ({
   getUserById: vi.fn(),
   listAgendamentos: vi.fn(),
+  contarAgendamentosPorDia: vi.fn(),
   getAgendamentoById: vi.fn(),
   updateAgendamento: vi.fn(),
   deleteAgendamento: vi.fn(),
@@ -146,5 +147,24 @@ describe("erro interno não vaza para o navegador", () => {
     expect(corpo).toContain(ERRO_INTERNO_MSG);
     expect(corpo).not.toContain("Failed query");
     expect(corpo).not.toContain("agendamentos`");
+  });
+});
+
+describe("agendamentos.contagemPorDia", () => {
+  it("conta só os eventos do usuário logado, mesmo mandando outro userId", async () => {
+    vi.mocked(db.contarAgendamentosPorDia).mockResolvedValue([{ dia: "2027-04-17", total: 2 }]);
+    const input = { inicio: "2027-01-01", fim: "2027-12-31", userId: 2 };
+    await expect(appRouter.createCaller(makeCtx(1)).agendamentos.contagemPorDia(input)).resolves.toEqual([
+      { dia: "2027-04-17", total: 2 },
+    ]);
+    expect(db.contarAgendamentosPorDia).toHaveBeenCalledWith(1, "2027-01-01", "2027-12-31");
+  });
+
+  it("recusa datas fora do formato", async () => {
+    const caller = appRouter.createCaller(makeCtx(1));
+    await expect(
+      caller.agendamentos.contagemPorDia({ inicio: "2027-01-01' OR 1=1", fim: "2027-12-31" })
+    ).rejects.toThrow();
+    expect(db.contarAgendamentosPorDia).not.toHaveBeenCalled();
   });
 });

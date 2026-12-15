@@ -75,7 +75,6 @@ function PeriodoToggle({ value, onChange, label }: { value: Periodo; onChange: (
 const STATUS_INFO: Record<string, { label: string }> = {
   orcamento: { label: "Orçamento" },
   confirmado: { label: "Confirmado" },
-  concluido: { label: "Concluído" },
 };
 
 /** Anel de progresso no estilo do timer "25:00" / medidor "23.6°". */
@@ -138,8 +137,8 @@ export default function Dashboard() {
   const pipeline = fin.valorAReceber + fin.valorOrcamento;
   const confirmadoPct = pipeline > 0 ? Math.round((fin.valorAReceber / pipeline) * 100) : 0;
 
-  // Card Agendamentos: tudo (anel, total e status) referente ao período escolhido.
-  const [periodo, setPeriodo] = useState<Periodo>("mes");
+  // Card Agendamentos: tudo (anel, total e status) referente ao período escolhido, sem os concluídos.
+  const [periodo, setPeriodo] = useState<Periodo>("geral");
   const resumo = resumoDo(periodo);
   // Anel: fatia do período dentro do período maior (mês no ano, ano no geral); Geral = cheio.
   const anel =
@@ -234,7 +233,7 @@ export default function Dashboard() {
 
           {/* Status do período em barras animadas (mesmo visual do card "Por status"). */}
           <div className="divide-y divide-ink/10 border-t border-ink/10">
-            {(["orcamento", "confirmado", "concluido"] as const).map(status => {
+            {(["orcamento", "confirmado"] as const).map(status => {
               const count = resumo.porStatus[status] ?? 0;
               const pct = resumo.total > 0 ? Math.round((count / resumo.total) * 100) : 0;
               return (

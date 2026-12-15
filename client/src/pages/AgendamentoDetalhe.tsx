@@ -26,8 +26,19 @@ import {
   Download,
   Loader2,
   ListMusic,
+  Lock,
   Users,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Select,
   SelectContent,
@@ -45,6 +56,7 @@ import CobrancaModal from "@/components/CobrancaModal";
 import PageHeader, { SectionLabel } from "@/components/PageHeader";
 import AjusteClausulasDialog from "@/components/contrato/AjusteClausulasDialog";
 import { contratadaDoContrato, enderecoCompleto, type DadosContratoPDF } from "@/lib/contratoPdf";
+import { AGENDAMENTO_CONCLUIDO_MSG, agendamentoConcluido } from "@shared/agendamentoStatus";
 import { normalizarEquipe } from "@shared/equipe";
 import { rotuloDocumento } from "@shared/documento";
 import { formatarCentavos, labelFormaPagamento, lerParcelamento } from "@shared/pagamento";
@@ -159,6 +171,7 @@ export default function AgendamentoDetalhe() {
 
   const [showEdit, setShowEdit] = useState(false);
   const [showCobranca, setShowCobranca] = useState(false);
+  const [confirmarConclusao, setConfirmarConclusao] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   // Documento sendo gerado agora (um botão para o contrato e outro para o recibo).
   const [gerandoDocumento, setGerandoDocumento] = useState<TipoDocumento | null>(null);
@@ -235,6 +248,8 @@ export default function AgendamentoDetalhe() {
   }
 
   const cobranca = data.cobranca;
+  // Concluído é só para consulta: continua dando para ver o repertório e baixar os documentos.
+  const concluido = agendamentoConcluido(data);
   const equipe = normalizarEquipe(data.equipe);
   const parcelamento = cobranca?.formaPagamento === "parcelamento" ? lerParcelamento(cobranca.parcelamento) : null;
   const canAddCobranca = !cobranca;
@@ -242,7 +257,12 @@ export default function AgendamentoDetalhe() {
   const canUseContracts = Boolean(user?.gerarContratoAutomaticamente);
 
   const handleStatusChange = (newStatus: string) => {
-    if (!isAgendamentoStatus(newStatus) || newStatus === data.status || isChangingStatus) return;
+    if (!isAgendamentoStatus(newStatus) || newStatus === data.status || isChangingStatus || concluido) return;
+    // Concluir trava o agendamento: confirma antes, para um toque errado não ser definitivo.
+    if (newStatus === "concluido") {
+      setConfirmarConclusao(true);
+      return;
+    }
     updateStatusMutation.mutate({ id, status: newStatus });
   };
 
@@ -341,11 +361,17 @@ export default function AgendamentoDetalhe() {
           >
             <ListMusic className="w-4 h-4" /> Repertório
           </Button>
-          <Button variant="outline" onClick={() => setShowEdit(true)}>
+          <Button variant="outline" onClick={() => setShowEdit(true)} disabled={concluido}>
             <Pencil className="w-4 h-4" /> Editar
           </Button>
         </>}
       />
+
+      {concluido && (
+        <p className="flex items-center gap-2 rounded-[1.25rem] border border-border/70 bg-linen/60 px-4 py-3 text-sm text-muted-foreground dark:bg-muted/30">
+          <Lock className="size-4 shrink-0" /> {AGENDAMENTO_CONCLUIDO_MSG}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Main info */}
@@ -420,12 +446,12 @@ export default function AgendamentoDetalhe() {
                   <CardTitle className="font-display text-xl font-semibold">Dados de Cobrança</CardTitle>
                 </div>
                 {canAddCobranca && (
-                  <Button size="sm" onClick={() => setShowCobranca(true)}>
+                  <Button size="sm" onClick={() => setShowCobranca(true)} disabled={concluido}>
                     Fechar orçamento
                   </Button>
                 )}
                 {canEditCobranca && (
-                  <Button variant="outline" size="sm" onClick={() => setShowCobranca(true)}>
+                  <Button variant="outline" size="sm" onClick={() => setShowCobranca(true)} disabled={concluido}>
                     <Pencil className="w-3.5 h-3.5 mr-1.5" /> Editar cobrança
                   </Button>
                 )}
@@ -482,7 +508,7 @@ export default function AgendamentoDetalhe() {
                       variant="outline"
                       className="shrink-0 whitespace-nowrap"
                       onClick={() => setShowClausulas(true)}
-                      disabled={!canUseContracts}
+                      disabled={!canUseContracts || concluido}
                     >
                       <FileText className="w-3.5 h-3.5 mr-1.5" /> Ajustar Contrato
                     </Button>
@@ -553,7 +579,7 @@ export default function AgendamentoDetalhe() {
             <CardContent className="space-y-3">
               <div>
                 <p className="text-xs text-muted-foreground mb-1.5">Status atual</p>
-                <Select value={data.status} onValueChange={handleStatusChange} disabled={isChangingStatus}>
+                <Select value={data.status} onValueChange={handleStatusChange} disabled={isChangingStatus || concluido}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -617,6 +643,23 @@ export default function AgendamentoDetalhe() {
       </div>
 
       {/* Modals */}
+      <AlertDialog open={confirmarConclusao} onOpenChange={setConfirmarConclusao}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Concluir agendamento?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Depois de concluído, o agendamento não pode mais ser alterado, nem voltar para outro status.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => updateStatusMutation.mutate({ id, status: "concluido" })}>
+              Concluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AgendamentoModal
         open={showEdit}
         onClose={() => setShowEdit(false)}

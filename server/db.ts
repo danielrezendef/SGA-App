@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, getTableColumns, gte, ilike, like, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { parseDateSafe } from "../shared/dateUtils";
+import { parseDateSafe, toISODateString } from "../shared/dateUtils";
 import { agendamentos, cobrancas, contratos, InsertUser, users, Contrato, InsertContrato, repertorios, contratoModelos, contratoAgendamentos } from "../drizzle/schema";
 import { clausulasPadrao, normalizarClausulas, type ClausulaContrato } from "../shared/contratoClausulas";
 import type { MembroEquipe } from "../shared/equipe";
@@ -349,7 +349,9 @@ export async function listAgendamentos(filters: AgendamentoFilters = {}) {
       .from(agendamentos)
       .leftJoin(repertorios, eq(repertorios.agendamentoId, agendamentos.id))
       .where(where)
-      .orderBy(asc(agendamentos.dataEvento))
+      // O desempate mantém as páginas estáveis: sem ele, eventos do mesmo dia podiam
+      // se repetir ou sumir entre uma página e outra.
+      .orderBy(asc(agendamentos.dataEvento), asc(agendamentos.horario), asc(agendamentos.id))
       .limit(pageSize)
       .offset(offset),
     db.select({ count: count() }).from(agendamentos).where(where),
@@ -372,6 +374,21 @@ export async function getAgendamentoById(id: number) {
     .where(eq(agendamentos.id, id))
     .limit(1);
   return result[0];
+}
+
+/**
+ * Quantidade de eventos por dia no intervalo (datas YYYY-MM-DD, inclusive), para as visões
+ * de ano do calendário: a listagem é paginada e não traria um ano inteiro.
+ */
+export async function contarAgendamentosPorDia(userId: number, inicio: string, fim: string) {
+  const db = await getDb();
+  if (!db || !userId) return [];
+  const rows = await db
+    .select({ dataEvento: agendamentos.dataEvento, total: count() })
+    .from(agendamentos)
+    .where(and(eq(agendamentos.userId, userId), sql`${agendamentos.dataEvento} BETWEEN ${inicio} AND ${fim}`))
+    .groupBy(agendamentos.dataEvento);
+  return rows.map(r => ({ dia: toISODateString(r.dataEvento), total: Number(r.total) }));
 }
 
 /**
@@ -603,6 +620,7 @@ export async function getDashboardStats(userId?: number) {
   // Por período (botões Este mês / Este ano / Geral dos cards Agendamentos e Financeiro),
   // numa só consulta: quantidade e soma do Valor do Serviço por status. Os valores em reais
   // vêm do Valor do Serviço (dados do agendamento), NÃO dos dados de cobrança.
+  // Concluídos ficam de fora: os cards mostram só o que ainda está em aberto.
   const noAno = sql`YEAR(${agendamentos.dataEvento}) = ${year}`;
   const noMes = sql`YEAR(${agendamentos.dataEvento}) = ${year} AND MONTH(${agendamentos.dataEvento}) = ${month}`;
   const statusPorPeriodo = await db
@@ -616,7 +634,7 @@ export async function getDashboardStats(userId?: number) {
       valorMes: sql<string>`COALESCE(SUM(CASE WHEN ${noMes} THEN ${agendamentos.valorServico} ELSE 0 END), 0)`,
     })
     .from(agendamentos)
-    .where(userCondition)
+    .where(and(userCondition, ne(agendamentos.status, "concluido")))
     .groupBy(agendamentos.status);
 
   type Periodo = "mes" | "ano" | "geral";
